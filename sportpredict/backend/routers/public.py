@@ -26,12 +26,15 @@ from pydantic import BaseModel, ConfigDict
 
 from routers.sports import list_leagues as football_leagues
 from services.fixtures_aggregator import get_cached_fixtures
-from services.multisport_aggregator import competitions, upcoming_fixtures
+import services.multisport_aggregator as multisport
+from services.multisport_aggregator import DRAW_SPORTS, SPORT_SERVICES, competitions, upcoming_fixtures
 from services.odds_cache import best_prices, football_sport_key, multisport_sport_key, read_odds
 
 router = APIRouter()
 
-PublicSport = Literal["football", "basketball", "baseball", "hockey", "rugby"]
+PublicSport = Literal[
+    "football", "basketball", "baseball", "hockey", "rugby", "american-football", "volleyball", "handball",
+]
 
 # Bound the payload and the look-ahead for the guest view.
 _MAX_MATCHES = 100
@@ -90,6 +93,15 @@ def _odds_for(
 def _oldest(entries: dict[str, dict]) -> str | None:
     stamps = [e["updated_at"] for e in entries.values() if e["updated_at"]]
     return min(stamps) if stamps else None
+
+
+@router.get("/sports", response_model=dict[str, bool], summary="Which sports currently serve data")
+async def sports() -> dict[str, bool]:
+    """
+    Lets the frontend show api-sports sports as available or "bientôt" from
+    the backend's MULTISPORT_ENABLED switch, without a frontend redeploy.
+    """
+    return {"football": True, **{sport: multisport.ENABLED for sport in SPORT_SERVICES}}
 
 
 @router.get("/leagues", response_model=dict[str, list[PublicLeague]], summary="Leagues per sport")
@@ -164,7 +176,7 @@ def _multisport(sport: str, league: str | None) -> PublicMatchesResponse:
             status=g["fixture"]["status"],
             odds=_odds_for(
                 odds_entries, multisport_sport_key(sport, g["league"]["id"]),
-                g["teams"]["home"]["name"], g["teams"]["away"]["name"], allow_draw=sport == "rugby",
+                g["teams"]["home"]["name"], g["teams"]["away"]["name"], allow_draw=sport in DRAW_SPORTS,
                 kickoff=g["fixture"]["date"],
             ),
         )

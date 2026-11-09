@@ -1,5 +1,6 @@
 """
-Cache layer for the api-sports sports (basketball, baseball, hockey, rugby) —
+Cache layer for the api-sports sports (basketball, baseball, hockey, rugby,
+american football, volleyball, handball) —
 the multisport counterpart of fixtures_aggregator.py.
 
 Differences from the football aggregator, driven by quota: api-sports' free
@@ -32,7 +33,15 @@ from datetime import datetime, timedelta, timezone
 from types import ModuleType
 from typing import Any
 
-from services import baseball_api, basketball_api, hockey_api, rugby_api
+from services import (
+    american_football_api,
+    baseball_api,
+    basketball_api,
+    handball_api,
+    hockey_api,
+    rugby_api,
+    volleyball_api,
+)
 from services.api_sports import APISportsBudgetExceeded, APISportsError
 from services.multisport_common import build_team_records, is_upcoming, parse_date
 
@@ -43,7 +52,13 @@ SPORT_SERVICES: dict[str, ModuleType] = {
     "baseball": baseball_api,
     "hockey": hockey_api,
     "rugby": rugby_api,
+    "american-football": american_football_api,
+    "volleyball": volleyball_api,
+    "handball": handball_api,
 }
+
+# Sports whose market includes a draw (3-way); the others are 2-way.
+DRAW_SPORTS = frozenset({"rugby", "handball"})
 
 FIXTURES_TTL_SECONDS = int(os.getenv("MULTISPORT_FIXTURES_TTL_SECONDS", str(3 * 60 * 60)))
 STANDINGS_TTL_SECONDS = int(os.getenv("MULTISPORT_STANDINGS_TTL_SECONDS", str(12 * 60 * 60)))

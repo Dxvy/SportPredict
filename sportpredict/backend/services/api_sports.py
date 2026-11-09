@@ -1,6 +1,7 @@
 """
 Shared async client for every api-sports.io product used by the multisport
-features (basketball, baseball, hockey, rugby).
+features (basketball, baseball, hockey, rugby, american football, volleyball,
+handball).
 
 Docs: https://api-sports.io/documentation
 
@@ -47,19 +48,23 @@ API_SPORTS_HOSTS: dict[str, str] = {
     "hockey":     "https://v1.hockey.api-sports.io",
     "rugby":      "https://v1.rugby.api-sports.io",
     "baseball":   "https://v1.baseball.api-sports.io",
+    "american-football": "https://v1.american-football.api-sports.io",
+    "volleyball": "https://v1.volleyball.api-sports.io",
+    "handball":   "https://v1.handball.api-sports.io",
     # Inert: kept for reference only, never called (see ACTIVE_SPORTS).
+    # The NBA product duplicates basketball's NBA league (id 12), which is
+    # what the app uses.
     "afl":        "https://v1.afl.api-sports.io",
     "formula-1":  "https://v1.formula-1.api-sports.io",
-    "handball":   "https://v1.handball.api-sports.io",
     "mma":        "https://v1.mma.api-sports.io",
-    "volleyball": "https://v1.volleyball.api-sports.io",
     "nba":        "https://v2.nba.api-sports.io",
-    "nfl":        "https://v1.american-football.api-sports.io",
 }
 
 # The only sports this app is allowed to call. Anything else in
 # API_SPORTS_HOSTS is rejected by api_sports_get() before any network I/O.
-ACTIVE_SPORTS: frozenset[str] = frozenset({"basketball", "baseball", "hockey", "rugby"})
+ACTIVE_SPORTS: frozenset[str] = frozenset({
+    "basketball", "baseball", "hockey", "rugby", "american-football", "volleyball", "handball",
+})
 
 _TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 

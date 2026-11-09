@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # Sports allowed in combos (tennis and baseball are out of scope).
-COMBO_SPORTS = ("football", "basketball", "hockey", "rugby")
+COMBO_SPORTS = ("football", "basketball", "hockey", "rugby", "american-football", "volleyball", "handball")
 
 _PICK_PROB_KEY = {"HOME": "home_prob", "DRAW": "draw_prob", "AWAY": "away_prob"}
 _PRICE_KEY = {"HOME": "home", "DRAW": "draw", "AWAY": "away"}
@@ -156,7 +156,7 @@ async def _multisport_legs(sport: str, next_days: int) -> list[Leg]:
 
 @router.get("", response_model=CombosResponse, summary="Build AI combos for a risk level")
 async def combos(
-    sports: str = Query("football,basketball,hockey,rugby", description="Comma-separated sports"),
+    sports: str = Query("football", description=f"Comma-separated, among: {', '.join(COMBO_SPORTS)}"),
     risk: Literal["low", "medium", "high"] = Query("low"),
     num_legs: int = Query(3, ge=2, le=8),
     next_days: int = Query(7, ge=1, le=14),
