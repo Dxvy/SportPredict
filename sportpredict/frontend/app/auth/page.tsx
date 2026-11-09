@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { NATIVE_AUTH_CALLBACK, isNativeApp } from "@/lib/native";
 import { cn } from "@/lib/utils";
 
 export const dynamic = 'force-dynamic';
@@ -47,6 +48,27 @@ function AuthForm() {
   async function handleGoogleSignIn() {
     setLoading(true);
     setMessage(null);
+
+    // Native app: Google refuses OAuth inside a WebView, so open the system
+    // browser and come back through the app's deep link (NativeAuthListener).
+    if (isNativeApp()) {
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${NATIVE_AUTH_CALLBACK}?next=${encodeURIComponent(next)}`,
+          skipBrowserRedirect: true,
+        },
+      });
+      if (error || !data.url) {
+        setMessage({ text: error?.message ?? "Google sign-in unavailable.", type: "error" });
+      } else {
+        const { Browser } = await import("@capacitor/browser");
+        await Browser.open({ url: data.url });
+      }
+      setLoading(false);
+      return;
+    }
+
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {

@@ -109,3 +109,10 @@ class TestMainWiring:
         })
         assert response.status_code == 200
         assert "authorization" in response.headers["access-control-allow-headers"].lower()
+
+    @pytest.mark.parametrize("origin", ["https://localhost", "capacitor://localhost"])
+    def test_cors_allows_capacitor_webview(self, app_client, origin):
+        response = app_client.options("/api/public/matches", headers={
+            "Origin": origin, "Access-Control-Request-Method": "GET",
+        })
+        assert response.headers.get("access-control-allow-origin") == origin

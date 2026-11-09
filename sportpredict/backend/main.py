@@ -61,9 +61,15 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="SportPredict API", version="1.0.0", lifespan=lifespan)
 
+# Capacitor's WebView origins: Android serves the bundled app from
+# https://localhost (androidScheme default since Capacitor 6), iOS from
+# capacitor://localhost. Without them every API call from the APK is blocked
+# by CORS. Auth is a Bearer header (no cookies), so allowing them is safe.
+_CAPACITOR_ORIGINS = ["https://localhost", "capacitor://localhost"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "https://gambling-liart-rho.vercel.app"],
+    allow_origins=["http://localhost:3000", "https://gambling-liart-rho.vercel.app", *_CAPACITOR_ORIGINS],
     allow_methods=["*"],
     allow_headers=["*"],
 )
