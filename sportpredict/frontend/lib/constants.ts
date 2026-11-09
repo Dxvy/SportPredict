@@ -1,7 +1,8 @@
 export const sportsList = [
   { id: "football", icon: "⚽", label: "Football", apiId: 1 },
   { id: "basketball", icon: "🏀", label: "Basketball", apiId: 2 },
-  { id: "tennis", icon: "🎾", label: "Tennis", apiId: 3 },
+  // Tennis is out of scope (no cache, endpoints, or combos) — shown as "bientôt" only.
+  { id: "tennis", icon: "🎾", label: "Tennis", apiId: 3, comingSoon: true },
   { id: "hockey", icon: "🏒", label: "Hockey", apiId: 4 },
   { id: "rugby", icon: "🏉", label: "Rugby", apiId: 5 },
   { id: "baseball", icon: "⚾", label: "Baseball", apiId: 6 },

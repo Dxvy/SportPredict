@@ -6,8 +6,9 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from routers import lottery, notifications, sports
+from routers import lottery, multisport, notifications, sports
 from services.fixtures_aggregator import refresh_all_fixtures
+from services.multisport_aggregator import warm_multisport_caches
 from services.prediction_precompute import precompute_predictions
 from services.results_resolver import resolve_pending_predictions
 
@@ -49,6 +50,9 @@ async def lifespan(app: FastAPI):
     scheduler.add_job(precompute_predictions, "interval", minutes=30, id="precompute_predictions", **_JOB_DEFAULTS)
     scheduler.start()
     asyncio.create_task(_startup_fixtures_then_predictions())
+    # One api-sports call per configured league, then on-demand refresh only
+    # (stale-while-revalidate) — no recurring job, to protect the daily quota.
+    asyncio.create_task(warm_multisport_caches())
     yield
     scheduler.shutdown()
 
@@ -65,6 +69,7 @@ app.add_middleware(
 app.include_router(sports.router, prefix="/api/sports")
 app.include_router(lottery.router, prefix="/api/lottery")
 app.include_router(notifications.router, prefix="/api/notifications")
+app.include_router(multisport.router, prefix="/api/multisport")
 
 
 @app.get("/")
