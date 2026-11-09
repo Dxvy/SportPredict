@@ -35,8 +35,11 @@ export async function proxy(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const { pathname } = request.nextUrl;
+  // /sports and /combos stay reachable without a session: guests get the
+  // odds-only view and a locked combos page. /lottery calls protected
+  // backend endpoints, so it requires a session.
   const isProtected =
-    pathname.startsWith("/dashboard") || pathname.startsWith("/sports");
+    pathname.startsWith("/dashboard") || pathname.startsWith("/lottery");
 
   if (isProtected && !user) {
     const loginUrl = request.nextUrl.clone();

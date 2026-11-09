@@ -11,7 +11,7 @@ import NumberGrid   from "@/components/lottery/NumberGrid";
 import SelectedBalls from "@/components/lottery/SelectedBalls";
 import SavedGridsList from "@/components/lottery/SavedGridsList";
 import { cn } from "@/lib/utils";
-import { fetchLotteryInsight } from "@/lib/api";
+import { authHeaders, fetchLotteryInsight } from "@/lib/api";
 import {
   LOTTERY_CONFIGS,
   STRATEGIES,
@@ -32,7 +32,7 @@ const REVEAL_INTERVAL_MS = 110;
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 async function fetchHotCold(lottery: LotteryId): Promise<HotColdData> {
-  const res = await fetch(`${API}/api/lottery/hot-cold/${lottery}`);
+  const res = await fetch(`${API}/api/lottery/hot-cold/${lottery}`, { headers: await authHeaders() });
   if (!res.ok) throw new Error("Failed to load statistics");
   return res.json();
 }
@@ -43,6 +43,7 @@ async function fetchSuggestion(
 ): Promise<SuggestionResult> {
   const res = await fetch(
     `${API}/api/lottery/suggest/${lottery}?strategy=${strategy}`,
+    { headers: await authHeaders() },
   );
   if (!res.ok) throw new Error("Failed to generate numbers");
   return res.json();

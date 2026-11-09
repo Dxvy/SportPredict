@@ -168,6 +168,18 @@ function AuthForm() {
           </button>
         </form>
 
+        {/* Guests browse fixtures + odds with no session at all (no anonymous sign-in). */}
+        <button
+          type="button"
+          onClick={() => router.push("/sports")}
+          className={cn(
+            "mt-3 w-full rounded-xl border border-border py-2.5 text-sm font-medium",
+            "text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          )}
+        >
+          Continuer en invité
+        </button>
+
         <p className="mt-4 text-center text-xs text-muted-foreground">
           {mode === "login" ? (
             <>

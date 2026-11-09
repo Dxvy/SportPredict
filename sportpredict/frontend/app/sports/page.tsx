@@ -2,10 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Menu } from "lucide-react";
+import { Lock, Menu } from "lucide-react";
 import { sportsList } from "@/lib/constants";
 import LeagueSidebar from "@/components/sports/LeagueSidebar";
 import MatchList from "@/components/sports/MatchList";
+import MultisportMatchList from "@/components/sports/MultisportMatchList";
+import GuestBanner from "@/components/guest/GuestBanner";
+import GuestMatchList from "@/components/guest/GuestMatchList";
+import { useSessionStatus } from "@/lib/useSessionStatus";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import NavUser from "@/components/NavUser";
 import { cn } from "@/lib/utils";
@@ -14,9 +18,12 @@ export default function SportsPage() {
   const [activeSport, setActiveSport] = useState("football");
   const [activeLeague, setActiveLeague] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Guests (no session) get fixtures + odds only, from /api/public.
+  const session = useSessionStatus();
+  const isGuest = session === "guest";
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background">
+    <div className="flex h-[calc(100dvh-var(--legal-bar-h,3rem))] flex-col overflow-hidden bg-background">
       {/* ── Fixed top shell ── */}
       <header className="z-30 shrink-0 border-b border-border bg-background">
         {/* Navbar */}
@@ -24,7 +31,10 @@ export default function SportsPage() {
           <div className="flex items-center gap-3">
             {/* Hamburger — mobile only */}
             <button
-              className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-muted lg:hidden"
+              className={cn(
+                "flex h-9 w-9 items-center justify-center rounded-lg hover:bg-muted lg:hidden",
+                activeSport !== "football" && "invisible",
+              )}
               onClick={() => setSidebarOpen(true)}
               aria-label="Open menu"
             >
@@ -42,6 +52,13 @@ export default function SportsPage() {
               className="font-medium text-foreground"
             >
               Sports
+            </Link>
+            <Link
+              href="/combos"
+              className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Combinés IA
+              {isGuest && <Lock className="h-3 w-3" aria-label="Verrouillé" />}
             </Link>
             <Link
               href="/lottery"
@@ -71,36 +88,46 @@ export default function SportsPage() {
             <button
               key={sport.id}
               onClick={() => setActiveSport(sport.id)}
+              disabled={"comingSoon" in sport}
+              title={"comingSoon" in sport ? "Bientôt disponible" : undefined}
               className={cn(
                 "flex shrink-0 flex-col items-center rounded-xl px-4 py-2 transition-colors",
                 activeSport === sport.id
                   ? "bg-blue-600 text-white"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent",
               )}
             >
               <span className="text-xl leading-none">{sport.icon}</span>
-              <span className="mt-1 text-xs font-medium">{sport.label}</span>
+              <span className="mt-1 text-xs font-medium">
+                {sport.label}
+                {"comingSoon" in sport && <span className="ml-1 text-[9px] uppercase">bientôt</span>}
+              </span>
             </button>
           ))}
         </div>
       </header>
 
+      {isGuest && <GuestBanner />}
+
       {/* ── Main content area ── */}
       <div className="flex min-h-0 flex-1">
-        <LeagueSidebar
-          activeLeague={activeLeague}
-          onSelect={setActiveLeague}
-          isOpen={sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
-        />
+        {activeSport === "football" && (
+          <LeagueSidebar
+            activeLeague={activeLeague}
+            onSelect={setActiveLeague}
+            isOpen={sidebarOpen}
+            onClose={() => setSidebarOpen(false)}
+          />
+        )}
 
         <main className="min-w-0 flex-1 overflow-y-auto">
           {/* Section heading */}
           <div className="border-b border-border px-4 py-3">
             <h1 className="text-sm font-semibold text-foreground">
-              {activeSport.charAt(0).toUpperCase() + activeSport.slice(1)} Predictions
+              {activeSport.charAt(0).toUpperCase() + activeSport.slice(1)} {isGuest ? "— Cotes" : "Predictions"}
             </h1>
-            {activeLeague !== null && (
+            {activeSport === "football" && activeLeague !== null && (
               <button
                 onClick={() => setActiveLeague(null)}
                 className="mt-0.5 text-xs text-blue-600 hover:underline dark:text-blue-400"
@@ -110,7 +137,13 @@ export default function SportsPage() {
             )}
           </div>
 
-          <MatchList sport={activeSport} leagueId={activeLeague} />
+          {session === "loading" ? null : isGuest ? (
+            <GuestMatchList key={activeSport} sport={activeSport} leagueId={activeLeague} />
+          ) : activeSport === "football" ? (
+            <MatchList sport={activeSport} leagueId={activeLeague} />
+          ) : (
+            <MultisportMatchList key={activeSport} sport={activeSport} />
+          )}
         </main>
       </div>
     </div>
