@@ -123,6 +123,9 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* Keep content clear of the fixed 18+ bar (components/AgeNotice.tsx
+       publishes its real height into --legal-bar-h). */
+    padding-bottom: var(--legal-bar-h, 3rem);
   }
   html {
     @apply font-sans;

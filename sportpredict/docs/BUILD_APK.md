@@ -35,6 +35,41 @@ Commit it to version control — it contains the Gradle project that Android Stu
 
 ---
 
+### Google sign-in (deep link) — one-time
+
+Google blocks OAuth inside an app's WebView, so the APK opens Google sign-in in
+the system browser and comes back through a deep link
+(`com.yourname.sportpredict://auth/callback`, see `lib/native.ts` and
+`components/NativeAuthListener.tsx`). Two manual steps are required:
+
+1. **Supabase** → Authentication → URL Configuration → Redirect URLs: add
+   `com.yourname.sportpredict://**`.
+2. **Android** — in `android/app/src/main/AndroidManifest.xml`, inside the
+   `<activity android:name=".MainActivity" …>` element, add:
+
+   ```xml
+   <intent-filter>
+       <action android:name="android.intent.action.VIEW" />
+       <category android:name="android.intent.category.DEFAULT" />
+       <category android:name="android.intent.category.BROWSABLE" />
+       <data android:scheme="com.yourname.sportpredict" />
+   </intent-filter>
+   ```
+
+If you change `appId` in `capacitor.config.ts` (`com.yourname.…` is a
+placeholder), change `APP_URL_SCHEME` in `lib/native.ts`, the intent filter
+and the Supabase redirect URL to match. Email/password sign-in needs none of this.
+
+### What differs from the web build
+
+The static export (`NEXT_STATIC_EXPORT=1`) has no server: `proxy.ts` and
+`app/auth/callback/route.ts` are left out (`pageExtensions: ["tsx"]` in
+`next.config.ts`). Protected pages guard themselves client-side
+(`components/RequireSession.tsx`), and the backend's CORS allows the
+WebView origins `https://localhost` (Android) and `capacitor://localhost` (iOS).
+
+---
+
 ## Daily development workflow
 
 ```bash
@@ -186,7 +221,9 @@ npm run build:android
 | White screen in the app | Make sure `webDir: "out"` in `capacitor.config.ts` matches the Next.js output folder |
 | `cap sync` says no platforms | Run `npx cap add android` first (one-time step) |
 | `next build` fails with image error | Only happens when `NEXT_STATIC_EXPORT=1` is set. `images.unoptimized: true` is activated then — if you added new `<Image>` usages, ensure they use relative paths in `public/` |
-| Auth callback doesn't work on device | The `/auth/callback` route requires a server; for mobile, use the Supabase deep-link flow or configure a custom URL scheme in `capacitor.config.ts` (`server.androidScheme`) |
+| Google sign-in ends on an error page / doesn't return to the app | Check the two deep-link steps above (Supabase redirect URL + intent filter) and that `APP_URL_SCHEME` matches `appId` |
+| API calls fail with a CORS error in the app | The backend must allow `https://localhost` (already in `main.py`); redeploy the backend |
+| `next build` fails with "missing generateStaticParams" | Every dynamic route needs `generateStaticParams()` for the static export |
 
 ---
 

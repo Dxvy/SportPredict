@@ -3,12 +3,15 @@ import logging
 from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from routers import lottery, notifications, sports
+from routers import combos, lottery, multisport, notifications, public, sports
+from services.auth import require_user
 from services.fixtures_aggregator import refresh_all_fixtures
+from services.multisport_aggregator import warm_multisport_caches
 from services.prediction_precompute import precompute_predictions
+from services.rate_limit import guest_rate_limit
 from services.results_resolver import resolve_pending_predictions
 
 # Without this, the root logger stays at Python's default WARNING level and
@@ -49,22 +52,43 @@ async def lifespan(app: FastAPI):
     scheduler.add_job(precompute_predictions, "interval", minutes=30, id="precompute_predictions", **_JOB_DEFAULTS)
     scheduler.start()
     asyncio.create_task(_startup_fixtures_then_predictions())
+    # One api-sports call per configured league, then on-demand refresh only
+    # (stale-while-revalidate) — no recurring job, to protect the daily quota.
+    asyncio.create_task(warm_multisport_caches())
     yield
     scheduler.shutdown()
 
 
 app = FastAPI(title="SportPredict API", version="1.0.0", lifespan=lifespan)
 
+# Capacitor's WebView origins: Android serves the bundled app from
+# https://localhost (androidScheme default since Capacitor 6), iOS from
+# capacitor://localhost. Without them every API call from the APK is blocked
+# by CORS. Auth is a Bearer header (no cookies), so allowing them is safe.
+_CAPACITOR_ORIGINS = ["https://localhost", "capacitor://localhost"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "https://gambling-liart-rho.vercel.app"],
+    allow_origins=["http://localhost:3000", "https://gambling-liart-rho.vercel.app", *_CAPACITOR_ORIGINS],
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-app.include_router(sports.router, prefix="/api/sports")
-app.include_router(lottery.router, prefix="/api/lottery")
-app.include_router(notifications.router, prefix="/api/notifications")
+# Health stays public: registered on the app before the (now protected)
+# sports router so these routes match first; /health is a short alias.
+app.add_api_route("/api/sports/health", sports.health, methods=["GET"], tags=["health"])
+app.add_api_route("/health", sports.health, methods=["GET"], tags=["health"])
+
+# Guests (no session) only get fixtures + bookmaker odds, rate-limited per IP.
+app.include_router(public.router, prefix="/api/public", dependencies=[Depends(guest_rate_limit)])
+
+# Everything else requires a valid, non-anonymous Supabase session.
+_auth = [Depends(require_user)]
+app.include_router(sports.router, prefix="/api/sports", dependencies=_auth)
+app.include_router(lottery.router, prefix="/api/lottery", dependencies=_auth)
+app.include_router(notifications.router, prefix="/api/notifications", dependencies=_auth)
+app.include_router(multisport.router, prefix="/api/multisport", dependencies=_auth)
+app.include_router(combos.router, prefix="/api/combos", dependencies=_auth)
 
 
 @app.get("/")

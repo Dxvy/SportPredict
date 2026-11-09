@@ -9,6 +9,15 @@ const nextConfig: NextConfig = {
   ...(isStaticExport && {
     output: "export",
     images: { unoptimized: true },
+    // Static export can't run proxy.ts or the server-side /auth/callback
+    // route.ts. Only .tsx files are routes in this build, which leaves both
+    // out: route guards run client-side (components/RequireSession.tsx) and
+    // the native OAuth callback comes back through a deep link
+    // (components/NativeAuthListener.tsx).
+    pageExtensions: ["tsx"],
+    // Emit /sports/index.html instead of /sports.html so Capacitor's local
+    // server resolves every route (it serves a directory's index.html).
+    trailingSlash: true,
   }),
 };
 

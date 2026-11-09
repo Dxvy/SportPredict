@@ -1,10 +1,23 @@
 import type { Match } from "./types";
+import { supabase } from "./supabase";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
+/**
+ * Authorization header for the backend's protected endpoints (everything
+ * outside /api/public). Empty when there is no session — guests must only
+ * call lib/public-api.ts.
+ */
+export async function authHeaders(): Promise<Record<string, string>> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 export async function fetchFixtures(leagueId: string, nextN = 10) {
   const res = await fetch(
-    `${BASE}/api/sports/fixtures?league_id=${leagueId}&next_n=${nextN}`
+    `${BASE}/api/sports/fixtures?league_id=${leagueId}&next_n=${nextN}`,
+    { headers: await authHeaders() },
   );
   if (!res.ok) throw new Error("Failed to fetch fixtures");
   return res.json();
@@ -21,7 +34,8 @@ function formatMatchDate(iso: string): string {
 
 export async function fetchPredictBatch(leagueId: string, nextN = 10): Promise<Match[]> {
   const res = await fetch(
-    `${BASE}/api/sports/predict/batch?league_id=${leagueId}&next_n=${nextN}`
+    `${BASE}/api/sports/predict/batch?league_id=${leagueId}&next_n=${nextN}`,
+    { headers: await authHeaders() },
   );
   if (!res.ok) throw new Error("Failed to fetch predictions");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -66,7 +80,8 @@ function mapFixture(item: any, i: number): Match {
 
 export async function fetchUpcomingFixtures(leagueId: string, nextN = 10): Promise<Match[]> {
   const res = await fetch(
-    `${BASE}/api/sports/fixtures?league_id=${leagueId}&next_n=${nextN}`
+    `${BASE}/api/sports/fixtures?league_id=${leagueId}&next_n=${nextN}`,
+    { headers: await authHeaders() },
   );
   if (!res.ok) throw new Error("Failed to fetch fixtures");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -76,7 +91,7 @@ export async function fetchUpcomingFixtures(leagueId: string, nextN = 10): Promi
 
 /** Upcoming fixtures across every supported competition, combined and sorted by date. */
 export async function fetchAllFixtures(): Promise<Match[]> {
-  const res = await fetch(`${BASE}/api/sports/fixtures/all`);
+  const res = await fetch(`${BASE}/api/sports/fixtures/all`, { headers: await authHeaders() });
   if (!res.ok) throw new Error("Failed to fetch fixtures");
   const data: { fixtures: unknown[] } = await res.json();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -89,7 +104,8 @@ export async function predictMatch(
   leagueId: number
 ) {
   const res = await fetch(
-    `${BASE}/api/sports/predict?home_id=${homeId}&away_id=${awayId}&league_id=${leagueId}`
+    `${BASE}/api/sports/predict?home_id=${homeId}&away_id=${awayId}&league_id=${leagueId}`,
+    { headers: await authHeaders() },
   );
   if (!res.ok) throw new Error("Failed to fetch prediction");
   return res.json();
@@ -97,7 +113,8 @@ export async function predictMatch(
 
 export async function fetchHotCold(lottery: string, lastDraws = 50) {
   const res = await fetch(
-    `${BASE}/api/lottery/hot-cold/${lottery}?last_draws=${lastDraws}`
+    `${BASE}/api/lottery/hot-cold/${lottery}?last_draws=${lastDraws}`,
+    { headers: await authHeaders() },
   );
   if (!res.ok) throw new Error("Failed to fetch hot/cold");
   return res.json();
@@ -105,7 +122,8 @@ export async function fetchHotCold(lottery: string, lastDraws = 50) {
 
 export async function suggestNumbers(lottery: string, strategy = "balanced") {
   const res = await fetch(
-    `${BASE}/api/lottery/suggest/${lottery}?strategy=${strategy}`
+    `${BASE}/api/lottery/suggest/${lottery}?strategy=${strategy}`,
+    { headers: await authHeaders() },
   );
   if (!res.ok) throw new Error("Failed to fetch suggestion");
   return res.json();
@@ -129,7 +147,7 @@ type MatchInsightInput = Pick<
 export async function fetchMatchInsight(match: MatchInsightInput): Promise<{ insight: string }> {
   const res = await fetch(`${BASE}/api/sports/insight`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(await authHeaders()) },
     body: JSON.stringify({
       home_team: match.homeTeam,
       away_team: match.awayTeam,
@@ -156,7 +174,7 @@ export async function fetchLotteryInsight(
 ): Promise<{ insight: string }> {
   const res = await fetch(`${BASE}/api/lottery/insight`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(await authHeaders()) },
     body: JSON.stringify({ lottery, numbers, bonus, strategy }),
   });
   if (!res.ok) throw new Error("Failed to fetch AI insight");

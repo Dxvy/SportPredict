@@ -27,6 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import NavUser from "@/components/NavUser";
+import RequireSession from "@/components/RequireSession";
 import { supabase } from "@/lib/supabase";
 import { leaguesByCountry } from "@/lib/constants";
 import { cn } from "@/lib/utils";
@@ -261,7 +262,16 @@ const PREDICTION_COLORS: Record<string, string> = {
   AWAY: "bg-violet-600 text-white",
 };
 
+// Guarded client-side too: proxy.ts doesn't run in the static Android build.
 export default function DashboardPage() {
+  return (
+    <RequireSession>
+      <DashboardContent />
+    </RequireSession>
+  );
+}
+
+function DashboardContent() {
   // ── Data ─────────────────────────────────────────────────────────────────
   const [rows, setRows] = useState<PredictionRow[]>([]);
   const [loading, setLoading] = useState(true);

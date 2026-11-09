@@ -15,6 +15,9 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import unicodedata
+from datetime import datetime, timezone
 from typing import Literal
 
 import httpx
@@ -29,22 +32,25 @@ _BASE_URL = "https://api.the-odds-api.com/v4"
 _TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
 # ---------------------------------------------------------------------------
-# Mapping: API-Football league ID → The Odds API sport key
-# The Odds API uses string keys like "soccer_epl"; not numeric IDs.
+# Mapping: football-data.org competition code -> The Odds API sport key.
+# The rest of the app identifies competitions by football-data.org code
+# ("PL", "FL1", ...). This map used to be keyed by legacy API-Football numeric
+# IDs (39, 61, ...), so every lookup missed and no football odds were ever
+# fetched.
 # ---------------------------------------------------------------------------
-LEAGUE_TO_ODDS_KEY: dict[int, str] = {
-    39:  "soccer_epl",               # England — Premier League
-    40:  "soccer_england_efl_champ", # England — Championship
-    61:  "soccer_france_ligue_one",  # France  — Ligue 1
-    62:  "soccer_france_ligue_deux", # France  — Ligue 2
-    78:  "soccer_germany_bundesliga",# Germany — Bundesliga
-    79:  "soccer_germany_bundesliga2",
-    135: "soccer_italy_serie_a",     # Italy   — Serie A
-    136: "soccer_italy_serie_b",
-    140: "soccer_spain_la_liga",     # Spain   — La Liga
-    141: "soccer_spain_segunda_division",
-    2:   "soccer_uefa_champs_league",# UEFA Champions League
-    3:   "soccer_uefa_europa_league",
+LEAGUE_TO_ODDS_KEY: dict[str, str] = {
+    "PL":  "soccer_epl",                        # England — Premier League
+    "ELC": "soccer_efl_champ",                  # England — Championship
+    "FL1": "soccer_france_ligue_one",           # France  — Ligue 1
+    "PD":  "soccer_spain_la_liga",              # Spain   — La Liga
+    "BL1": "soccer_germany_bundesliga",         # Germany — Bundesliga
+    "SA":  "soccer_italy_serie_a",              # Italy   — Serie A
+    "PPL": "soccer_portugal_primeira_liga",     # Portugal — Primeira Liga
+    "DED": "soccer_netherlands_eredivisie",     # Netherlands — Eredivisie
+    "BSA": "soccer_brazil_campeonato",          # Brazil  — Série A
+    "CL":  "soccer_uefa_champs_league",         # UEFA Champions League
+    "EC":  "soccer_uefa_european_championship", # UEFA European Championship
+    "WC":  "soccer_fifa_world_cup",             # FIFA World Cup
 }
 
 
@@ -125,42 +131,112 @@ async def get_odds(
     )
 
 
-async def get_league_odds(league_id: int, regions: str = "eu") -> list[dict]:
+async def get_league_odds(league_id: str, regions: str = "eu") -> list[dict]:
     """
-    Convenience wrapper: look up the sport key for a league ID and fetch odds.
+    Convenience wrapper: look up the sport key for a competition code (e.g.
+    "PL") and fetch odds live. Each call costs one credit — request-time
+    callers should go through services/odds_cache.py instead.
 
-    Returns an empty list if the league is not mapped to an Odds API key.
+    Returns an empty list if the competition is not mapped to an Odds API key.
     """
     sport_key = LEAGUE_TO_ODDS_KEY.get(league_id)
     if not sport_key:
-        logger.warning("No Odds API sport key mapped for league_id=%d", league_id)
+        logger.warning("No Odds API sport key mapped for league_id=%s", league_id)
         return []
     return await get_odds(sport_key, regions=regions)
+
+
+# Tokens that carry no identity ("FC Porto" vs "Porto", "Club Atlético de
+# Madrid" vs "Atletico Madrid"). "ac"/"inter"/"real" are deliberately kept:
+# they are what distinguishes AC Milan from Inter, Real from Atlético.
+_NAME_STOPWORDS = frozenset({
+    "fc", "afc", "cf", "sc", "cd", "ud", "sv", "fk", "sk", "club", "clube", "de", "del", "da", "do", "the",
+    "and", "calcio", "football", "futebol", "1", "04", "05", "29", "1899", "1900", "1909", "1846", "1913",
+})
+
+# Same club, different spelling between football-data.org and The Odds API.
+_NAME_ALIASES = {
+    "munchen": "munich", "internazionale": "inter", "milano": "milan",
+    "lisboa": "lisbon", "koln": "cologne", "saint": "st",
+}
+
+# A bookmaker event within this many hours of our kickoff is the same match.
+_KICKOFF_TOLERANCE_HOURS = 36
+
+
+def _name_tokens(name: str) -> frozenset[str]:
+    """Normalize a team name into identity tokens (accents, punctuation, suffixes removed)."""
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    words = re.sub(r"[^a-z0-9]+", " ", ascii_name.replace("&", " and ")).split()
+    return frozenset(_NAME_ALIASES.get(w, w) for w in words if w not in _NAME_STOPWORDS)
+
+
+def _name_similarity(a: str, b: str) -> float:
+    """1.0 same tokens, 0.8 one name contained in the other ("PSV" / "PSV Eindhoven"), else Jaccard."""
+    ta, tb = _name_tokens(a), _name_tokens(b)
+    if not ta or not tb:
+        return 0.0
+    if ta == tb:
+        return 1.0
+    if ta <= tb or tb <= ta:
+        return 0.8
+    return len(ta & tb) / len(ta | tb)
+
+
+def _parse_time(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 def find_match_odds(
     odds_list: list[dict],
     home_team: str,
     away_team: str,
+    kickoff: str | None = None,
 ) -> dict | None:
     """
-    Search ``odds_list`` for a match whose home/away team names contain
-    ``home_team`` and ``away_team`` (case-insensitive substring match).
+    Return the odds event for ``home_team`` vs ``away_team``, or ``None``.
 
-    Returns the full match odds dict or ``None`` if not found.
-    The Odds API team names may differ slightly from API-Football names
-    (e.g. "Manchester City" vs "Man City"), so substring matching is safer
-    than exact equality.
+    Names differ between data sources ("FC Bayern München" vs "Bayern
+    Munich", "Paris Saint-Germain FC" vs "Paris Saint Germain"), so both
+    sides are compared on normalized name tokens and the best-scoring event
+    wins. Both teams must reasonably match (score >= 0.5 each).
+
+    When ``kickoff`` (ISO datetime) is given, events whose ``commence_time``
+    is more than 36 h away are ignored — that stops a fixture from borrowing
+    the odds of the same pairing in another round, and lets a near-certain
+    match on one side carry a weaker match on the other (a team can't play
+    twice in the same window).
     """
-    home_lower = home_team.lower()
-    away_lower = away_team.lower()
+    target = _parse_time(kickoff)
+    best: tuple[float, dict] | None = None
+
     for match in odds_list:
-        api_home = match.get("home_team", "").lower()
-        api_away = match.get("away_team", "").lower()
-        if home_lower in api_home or api_home in home_lower:
-            if away_lower in api_away or api_away in away_lower:
-                return match
-    return None
+        dated = False
+        if target is not None:
+            commence = _parse_time(match.get("commence_time"))
+            if commence is not None:
+                if abs((commence - target).total_seconds()) > _KICKOFF_TOLERANCE_HOURS * 3600:
+                    continue
+                dated = True
+
+        home_score = _name_similarity(home_team, match.get("home_team", ""))
+        away_score = _name_similarity(away_team, match.get("away_team", ""))
+        confident = home_score >= 0.5 and away_score >= 0.5
+        same_slot = dated and max(home_score, away_score) >= 0.8 and min(home_score, away_score) > 0
+        if not (confident or same_slot):
+            continue
+
+        score = home_score + away_score
+        if best is None or score > best[0]:
+            best = (score, match)
+
+    return best[1] if best else None
 
 
 def extract_best_odds(match_odds: dict, outcome: str) -> float | None:

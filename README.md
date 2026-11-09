@@ -50,7 +50,7 @@ python -m venv .venv
 source .venv/bin/activate
 
 pip install -r requirements.txt
-cp .env .env   # fill in values (see Environment variables below)
+cp .env.example .env   # fill in values (see Environment variables below)
 uvicorn main:app --reload --port 8000
 ```
 
@@ -62,7 +62,7 @@ Interactive docs: `http://localhost:8000/docs`
 ```bash
 cd sportpredict/frontend
 npm install
-cp .env.local .env.local   # fill in values
+cp .env.example .env.local   # fill in values
 npm run dev
 ```
 
@@ -70,7 +70,41 @@ App is now available at `http://localhost:3000`.
 
 ---
 
+## Installation et mode démo/invité
+
+Pour cloner le projet et le lancer en local sans tout configurer :
+
+1. **Backend** — `cp sportpredict/backend/.env.example sportpredict/backend/.env`, puis renseigner au minimum
+   `SUPABASE_URL` (+ `SUPABASE_JWT_SECRET` si le projet Supabase signe encore ses tokens en HS256).
+   Sans `FOOTBALL_DATA_KEY`, `API_SPORTS_API_KEY` ou `ODDS_API_KEY`, l'API démarre quand même :
+   les listes de matchs ou les cotes correspondantes sont simplement vides.
+   Lancer `uvicorn main:app --reload --port 8000`, puis `pytest -q` pour les tests (aucun appel réseau).
+2. **Frontend** — `cp sportpredict/frontend/.env.example sportpredict/frontend/.env.local`, renseigner l'URL et
+   la clé `anon` Supabase, puis `npm install && npm run dev`.
+3. **Mode invité** — sur `/auth`, cliquer « Continuer en invité ». Aucune session n'est créée
+   (pas de connexion anonyme) : l'invité voit les matchs et les cotes bookmaker de toutes les ligues via
+   `GET /api/public/matches` (limité par IP, `GUEST_RATE_LIMIT`), sans probabilités, prédictions,
+   value bets, combinés, sauvegarde ni AI Insight (ces boutons sont visibles mais verrouillés).
+4. **Utilisateur connecté** — le frontend envoie `Authorization: Bearer <access_token Supabase>` ;
+   tous les routers sauf `/api/public`, `/`, `/health` et `/api/sports/health` exigent ce token (401 sinon, 403 pour une session anonyme).
+
+**Quotas des API gratuites** (gardes-fous intégrés, valeurs par défaut) :
+
+| Source | Quota gratuit | Garde-fou | Cache |
+|--------|---------------|-----------|-------|
+| football-data.org | 10 req/min | limiteur 9 req/min | fixtures toutes les 10 min |
+| api-sports (par sport) | 100 req/jour | `API_SPORTS_DAILY_BUDGET=90` | matchs 3 h, classements 12 h |
+| The Odds API | 500 crédits/mois | `ODDS_MONTHLY_BUDGET=450` | 24 h par compétition |
+
+Une fois un budget atteint, l'API sert le dernier cache disponible au lieu d'appeler la source.
+`GET /api/multisport/status` (connecté) affiche la fraîcheur des caches et la consommation.
+
+---
+
 ## Environment variables
+
+All variables, with comments, are listed in `sportpredict/backend/.env.example` and
+`sportpredict/frontend/.env.example`.
 
 ### Frontend (`sportpredict/frontend/.env.local`)
 
@@ -187,6 +221,12 @@ npm run open:android       # open Android Studio
 | POST | `/api/lottery/generate` | Generate lottery grid |
 | POST | `/api/lottery/insight` | AI commentary for a lottery grid |
 | POST | `/api/notifications/resolve-predictions` | Manually trigger result resolution + push notifications |
+| GET | `/health` | Model + background job status (public) |
+| GET | `/api/public/matches` | Guest view: fixtures + bookmaker odds, no predictions (public, rate-limited) |
+| GET | `/api/multisport/{sport}/predictions` | Rule-based predictions for basketball / baseball / hockey / rugby |
+| GET | `/api/combos` | AI combos by risk level |
+
+Every route except `/`, `/health`, `/api/sports/health` and `/api/public/*` requires `Authorization: Bearer <Supabase access token>`.
 
 Full docs available at `/docs` when the backend is running.
 
