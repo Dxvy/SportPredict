@@ -33,7 +33,7 @@ from types import ModuleType
 from typing import Any
 
 from services import baseball_api, basketball_api, hockey_api, rugby_api
-from services.api_sports import APISportsBudgetExceeded
+from services.api_sports import APISportsBudgetExceeded, APISportsError
 from services.multisport_common import build_team_records, is_upcoming, parse_date
 
 logger = logging.getLogger(__name__)
@@ -51,6 +51,16 @@ WARMUP_ON_STARTUP = os.getenv("MULTISPORT_WARMUP_ON_STARTUP", "true").lower() no
 
 # How long to wait before retrying after a failed refresh.
 _ERROR_BACKOFF_SECONDS = 15 * 60
+# A 4xx other than 429 — notably api-sports' "Free plans do not have access
+# to this season" — won't resolve on its own, so retry rarely instead of
+# spending a request every 15 minutes.
+_CLIENT_ERROR_BACKOFF_SECONDS = 12 * 60 * 60
+
+
+def _backoff_for(exc: Exception) -> float:
+    if isinstance(exc, APISportsError) and 400 <= exc.status_code < 500 and exc.status_code != 429:
+        return _CLIENT_ERROR_BACKOFF_SECONDS
+    return _ERROR_BACKOFF_SECONDS
 
 # Max time an authenticated request waits for a cold cache to fill.
 _COLD_WAIT_SECONDS = 25.0
@@ -104,7 +114,7 @@ async def refresh_league_games(sport: str, league_id: int) -> None:
     except Exception as exc:  # noqa: BLE001 — any failure keeps stale data
         logger.warning("multisport: %s league %s refresh failed (serving stale): %s", sport, league_id, exc)
         entry["last_error"] = str(exc)
-        entry["next_refresh_at"] = _clock() + _ERROR_BACKOFF_SECONDS
+        entry["next_refresh_at"] = _clock() + _backoff_for(exc)
         return
 
     entry["data"] = games
@@ -125,7 +135,7 @@ async def refresh_league_standings(sport: str, league_id: int) -> None:
         if not isinstance(exc, APISportsBudgetExceeded):
             logger.warning("multisport: %s league %s standings failed (serving stale): %s", sport, league_id, exc)
         entry["last_error"] = str(exc)
-        entry["next_refresh_at"] = _clock() + _ERROR_BACKOFF_SECONDS
+        entry["next_refresh_at"] = _clock() + _backoff_for(exc)
         return
 
     entry["data"] = rows

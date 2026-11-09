@@ -11,7 +11,7 @@ import pytest
 
 import services.multisport_aggregator as aggregator
 from services import baseball_api, basketball_api, hockey_api, rugby_api
-from services.api_sports import APISportsBudgetExceeded
+from services.api_sports import APISportsBudgetExceeded, APISportsError
 from services.multisport_common import build_team_records, resolve_season
 
 
@@ -163,3 +163,14 @@ class TestAggregatorCache:
         assert len(entry["data"]) == 1            # stale data still served
         assert "budget" in entry["last_error"]
         assert not aggregator._is_stale(entry)    # backing off, no retry storm
+
+    async def test_plan_error_backs_off_for_hours(self, monkeypatch):
+        # api-sports free plans reject current seasons with a 400 "plan" error.
+        async def plan_error(league_id, season=None):
+            raise APISportsError(400, "{'plan': 'Free plans do not have access to this season'}")
+        monkeypatch.setattr(basketball_api, "get_season_games", plan_error)
+        monkeypatch.setattr(aggregator, "_clock", lambda: 0.0)
+        await aggregator.refresh_league_games("basketball", 12)
+        entry = aggregator._games_cache[("basketball", 12)]
+        assert entry["next_refresh_at"] == aggregator._CLIENT_ERROR_BACKOFF_SECONDS
+        assert "plan" in entry["last_error"]
