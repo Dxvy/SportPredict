@@ -26,6 +26,8 @@ from services.multisport_aggregator import (
     league_standings,
     upcoming_predictions,
 )
+from services.odds_cache import annotate_multisport_prediction
+from services.odds_cache import cache_status as odds_cache_status
 
 router = APIRouter()
 
@@ -79,9 +81,9 @@ async def leagues() -> dict[str, list[dict]]:
     return competitions()
 
 
-@router.get("/status", summary="Multisport cache freshness and api-sports daily usage")
+@router.get("/status", summary="Multisport cache freshness, api-sports daily usage, odds budget")
 async def status() -> dict:
-    return {"cache": cache_status(), "quota": quota_status()}
+    return {"cache": cache_status(), "quota": quota_status(), "odds": odds_cache_status()}
 
 
 @router.get(
@@ -93,6 +95,7 @@ async def predictions(
     sport: Sport,
     league_id: int | None = Query(None, description="api-sports league id; all configured leagues if omitted"),
     next_days: int = Query(7, ge=1, le=30),
+    with_odds: bool = Query(True, description="Annotate with cached bookmaker odds (rugby/baseball/LNB: never)"),
 ) -> list[MultisportPrediction]:
     _check_sport(sport)
     items = await upcoming_predictions(sport, league_id, next_days)
@@ -100,6 +103,8 @@ async def predictions(
     out: list[MultisportPrediction] = []
     for item in items:
         game, pred = item["game"], item["prediction"]
+        if with_odds:
+            pred = await annotate_multisport_prediction(sport, game, pred)
         out.append(MultisportPrediction(
             fixture_id=game["fixture"]["id"],
             sport=sport,
