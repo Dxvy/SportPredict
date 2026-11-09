@@ -116,7 +116,7 @@ async def test_upstream_daily_limit_error_trips_the_guard(api_sports_calls):
 
 async def test_inactive_sport_is_rejected_before_any_call(api_sports_calls):
     with pytest.raises(ValueError):
-        await api_sports_get("nfl", "/games")
+        await api_sports_get("mma", "/games")
     assert api_sports_calls == []
 
 

@@ -97,6 +97,12 @@ Pour cloner le projet et le lancer en local sans tout configurer :
 | The Odds API | 500 crédits/mois | `ODDS_MONTHLY_BUDGET=450` | 24 h par compétition |
 
 Une fois un budget atteint, l'API sert le dernier cache disponible au lieu d'appeler la source.
+
+**Sports api-sports** (basketball, hockey, rugby, baseball, NFL, volleyball, handball) : désactivés tant que
+`MULTISPORT_ENABLED=false` (valeur par défaut), car le plan gratuit api-sports refuse la saison en cours.
+Le frontend lit `GET /api/public/sports` : passer la variable à `true` sur Railway les active sans
+redéployer le frontend. `python -m scripts.check_api_sports_seasons` (dans `sportpredict/backend`) vérifie
+l'accès à la saison en cours, ligue par ligue (1 requête par ligue).
 `GET /api/multisport/status` (connecté) affiche la fraîcheur des caches et la consommation.
 
 ---

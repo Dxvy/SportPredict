@@ -10,6 +10,7 @@ import MultisportMatchList from "@/components/sports/MultisportMatchList";
 import GuestBanner from "@/components/guest/GuestBanner";
 import GuestMatchList from "@/components/guest/GuestMatchList";
 import { useSessionStatus } from "@/lib/useSessionStatus";
+import { useSportsAvailability } from "@/lib/useSportsAvailability";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import NavUser from "@/components/NavUser";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,7 @@ export default function SportsPage() {
   // Guests (no session) get fixtures + odds only, from /api/public.
   const session = useSessionStatus();
   const isGuest = session === "guest";
+  const isAvailable = useSportsAvailability();
 
   return (
     <div className="flex h-[calc(100dvh-var(--legal-bar-h,3rem))] flex-col overflow-hidden bg-background">
@@ -88,8 +90,8 @@ export default function SportsPage() {
             <button
               key={sport.id}
               onClick={() => setActiveSport(sport.id)}
-              disabled={"comingSoon" in sport}
-              title={"comingSoon" in sport ? "Bientôt disponible" : undefined}
+              disabled={!isAvailable(sport.id)}
+              title={!isAvailable(sport.id) ? "Bientôt disponible" : undefined}
               className={cn(
                 "flex shrink-0 flex-col items-center rounded-xl px-4 py-2 transition-colors",
                 activeSport === sport.id
@@ -101,7 +103,7 @@ export default function SportsPage() {
               <span className="text-xl leading-none">{sport.icon}</span>
               <span className="mt-1 text-xs font-medium">
                 {sport.label}
-                {"comingSoon" in sport && <span className="ml-1 text-[9px] uppercase">bientôt</span>}
+                {!isAvailable(sport.id) && <span className="ml-1 text-[9px] uppercase">bientôt</span>}
               </span>
             </button>
           ))}

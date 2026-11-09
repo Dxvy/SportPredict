@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import LeagueChips from "@/components/sports/LeagueChips";
+import { DRAW_SPORTS } from "@/lib/constants";
 import { formatKickoff, formatOdds } from "@/lib/format";
 import { fetchMultisportPredictions, type MultisportPrediction, type Outcome } from "@/lib/multisport-api";
 import { cn } from "@/lib/utils";
@@ -12,8 +13,8 @@ import { cn } from "@/lib/utils";
 const OUTCOME_LABELS: Record<Outcome, string> = { HOME: "Home", DRAW: "Draw", AWAY: "Away" };
 
 function PredictionCard({ p }: { p: MultisportPrediction }) {
-  // Basketball, hockey and baseball are 2-way markets (OT included).
-  const outcomes: Outcome[] = p.sport === "rugby" ? ["HOME", "DRAW", "AWAY"] : ["HOME", "AWAY"];
+  // Only rugby and handball have a draw; the others are 2-way (OT included).
+  const outcomes: Outcome[] = DRAW_SPORTS.has(p.sport) ? ["HOME", "DRAW", "AWAY"] : ["HOME", "AWAY"];
   const probs: Record<Outcome, number> = { HOME: p.home_prob, DRAW: p.draw_prob, AWAY: p.away_prob };
 
   return (

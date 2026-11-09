@@ -1,6 +1,6 @@
 """
 FastAPI router for the api-sports sports (basketball, baseball, hockey,
-rugby). Every endpoint reads services/multisport_aggregator.py's cache —
+rugby, american football, volleyball, handball). Every endpoint reads services/multisport_aggregator.py's cache —
 nothing here calls api-sports directly.
 
 Endpoints
@@ -31,7 +31,7 @@ from services.odds_cache import cache_status as odds_cache_status
 
 router = APIRouter()
 
-Sport = Literal["basketball", "baseball", "hockey", "rugby"]
+Sport = Literal["basketball", "baseball", "hockey", "rugby", "american-football", "volleyball", "handball"]
 
 
 class MultisportPrediction(BaseModel):
@@ -95,7 +95,7 @@ async def predictions(
     sport: Sport,
     league_id: int | None = Query(None, description="api-sports league id; all configured leagues if omitted"),
     next_days: int = Query(7, ge=1, le=30),
-    with_odds: bool = Query(True, description="Annotate with cached bookmaker odds (rugby/baseball/LNB: never)"),
+    with_odds: bool = Query(True, description="Annotate with cached bookmaker odds (only NBA, Euroleague, NHL, NFL are mapped)"),
 ) -> list[MultisportPrediction]:
     _check_sport(sport)
     items = await upcoming_predictions(sport, league_id, next_days)

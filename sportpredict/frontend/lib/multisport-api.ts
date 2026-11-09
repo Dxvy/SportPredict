@@ -7,7 +7,8 @@ const BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
 export type Outcome = "HOME" | "DRAW" | "AWAY";
 export type RiskLevel = "low" | "medium" | "high";
-export type ComboSport = "football" | "basketball" | "hockey" | "rugby";
+export type ComboSport =
+  | "football" | "basketball" | "hockey" | "rugby" | "american-football" | "volleyball" | "handball";
 
 export interface MultisportPrediction {
   fixture_id: number | null;

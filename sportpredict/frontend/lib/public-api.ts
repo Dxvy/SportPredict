@@ -3,7 +3,8 @@
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
-export type PublicSport = "football" | "basketball" | "baseball" | "hockey" | "rugby";
+export type PublicSport =
+  | "football" | "basketball" | "baseball" | "hockey" | "rugby" | "american-football" | "volleyball" | "handball";
 
 export interface PublicOdds {
   home: number | null;
@@ -43,6 +44,13 @@ export async function fetchPublicMatches(sport: PublicSport, league?: string | n
   if (league) params.set("league", league);
   const res = await fetch(`${BASE}/api/public/matches?${params}`);
   if (!res.ok) throw new Error("Failed to fetch matches");
+  return res.json();
+}
+
+/** Which sports currently serve data (backend MULTISPORT_ENABLED switch). */
+export async function fetchSportsAvailability(): Promise<Record<string, boolean>> {
+  const res = await fetch(`${BASE}/api/public/sports`);
+  if (!res.ok) throw new Error("Failed to fetch sports availability");
   return res.json();
 }
 

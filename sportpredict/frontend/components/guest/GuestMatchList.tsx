@@ -6,11 +6,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import LeagueChips from "@/components/sports/LeagueChips";
 import { LockedButton, LoginHint } from "@/components/guest/Locked";
+import { DRAW_SPORTS } from "@/lib/constants";
 import { formatKickoff, formatOdds } from "@/lib/format";
 import { fetchPublicMatches, type PublicMatch, type PublicSport } from "@/lib/public-api";
 
-// Sports whose 1X2 market includes a draw.
-const DRAW_SPORTS = new Set(["football", "rugby"]);
 
 function OddsCell({ label, value }: { label: string; value: number | null | undefined }) {
   return (

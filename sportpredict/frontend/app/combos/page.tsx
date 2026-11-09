@@ -18,16 +18,15 @@ import {
   type RiskLevel,
 } from "@/lib/multisport-api";
 import { useSessionStatus } from "@/lib/useSessionStatus";
+import { useSportsAvailability } from "@/lib/useSportsAvailability";
 import { cn } from "@/lib/utils";
 
 // Sports offered in combos (tennis and baseball are out of scope).
-const COMBO_SPORTS: ComboSport[] = ["basketball", "hockey", "rugby", "football"];
+const COMBO_SPORTS: ComboSport[] = [
+  "football", "basketball", "hockey", "rugby", "american-football", "volleyball", "handball",
+];
 
 const SPORT_META = Object.fromEntries(sportsList.map((s) => [s.id, s]));
-
-// Sports in stand-by ("bientôt") stay visible but can't be selected.
-const isComingSoon = (sport: string) => Boolean(SPORT_META[sport] && "comingSoon" in SPORT_META[sport]);
-const AVAILABLE_COMBO_SPORTS = COMBO_SPORTS.filter((s) => !isComingSoon(s));
 
 // Same accent palette as the dashboard's stat cards (green / amber / red).
 const RISK_STYLES: Record<RiskLevel, { label: string; active: string; badge: string }> = {
@@ -106,7 +105,10 @@ export default function CombosPage() {
   const session = useSessionStatus();
   const locked = session !== "user";
 
-  const [sports, setSports] = useState<ComboSport[]>(AVAILABLE_COMBO_SPORTS);
+  const [sports, setSports] = useState<ComboSport[]>(["football"]);
+  // Unavailable sports ("bientôt") stay visible but can't be selected.
+  const isAvailable = useSportsAvailability();
+  const isComingSoon = (sport: ComboSport) => !isAvailable(sport);
   const [risk, setRisk] = useState<RiskLevel>("low");
   const [numLegs, setNumLegs] = useState(3);
   const [stake, setStake] = useState(10);

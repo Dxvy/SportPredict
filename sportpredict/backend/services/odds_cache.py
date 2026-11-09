@@ -13,7 +13,8 @@ All odds fetching goes through services/odds_api.py's existing functions
   does not cost credits); between syncs, each fetch counts 1 credit locally
   (1 region x 1 market). Budget reached -> stale cache is served.
 - League -> sport_key mappings that are new and local to this module:
-  * multisport: NBA, Euroleague, NHL only. Rugby union is deliberately not
+  * multisport: NBA, Euroleague, NHL, NFL only (no volleyball or handball
+    on The Odds API). Rugby union is deliberately not
     mapped — The Odds API only has Australian rugby league (NRL), which is
     a different sport, so rugby fixtures always get bookmaker_odds = None.
   * football: odds_api.LEAGUE_TO_ODDS_KEY (football-data.org codes). Every
@@ -59,6 +60,7 @@ MULTISPORT_ODDS_KEYS: dict[tuple[str, int], str] = {
     ("basketball", 12):  "basketball_nba",
     ("basketball", 120): "basketball_euroleague",
     ("hockey", 57):      "icehockey_nhl",
+    ("american-football", 1): "americanfootball_nfl",
 }
 
 _cache: dict[str, dict[str, Any]] = {}
