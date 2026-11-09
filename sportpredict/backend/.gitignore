@@ -8,3 +8,5 @@ __pycache__/
 # and prediction.py silently falls back to model_used=rule_based. Commit the
 # trained model here once ml/train.py produces one.
 ml/data/
+# Template with placeholder values only — safe and meant to be committed.
+!.env.example
