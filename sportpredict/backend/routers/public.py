@@ -78,10 +78,12 @@ class PublicLeague(BaseModel):
     country: str
 
 
-def _odds_for(odds_entries: dict[str, dict], sport_key: str | None, home: str, away: str, allow_draw: bool) -> PublicOdds | None:
+def _odds_for(
+    odds_entries: dict[str, dict], sport_key: str | None, home: str, away: str, allow_draw: bool, kickoff: str | None,
+) -> PublicOdds | None:
     if not sport_key or sport_key not in odds_entries:
         return None
-    prices = best_prices(odds_entries[sport_key]["data"], home, away, allow_draw)
+    prices = best_prices(odds_entries[sport_key]["data"], home, away, allow_draw, kickoff)
     return PublicOdds(**prices) if prices else None
 
 
@@ -128,7 +130,8 @@ def _football(league: str | None) -> PublicMatchesResponse:
             away_team=away,
             date=f.get("fixture", {}).get("date"),
             status="SCHEDULED",
-            odds=_odds_for(odds_entries, football_sport_key(code), home, away, allow_draw=True),
+            odds=_odds_for(odds_entries, football_sport_key(code), home, away, allow_draw=True,
+                           kickoff=f.get("fixture", {}).get("date")),
         ))
     return PublicMatchesResponse(
         sport="football", league=league, matches=matches,
@@ -162,6 +165,7 @@ def _multisport(sport: str, league: str | None) -> PublicMatchesResponse:
             odds=_odds_for(
                 odds_entries, multisport_sport_key(sport, g["league"]["id"]),
                 g["teams"]["home"]["name"], g["teams"]["away"]["name"], allow_draw=sport == "rugby",
+                kickoff=g["fixture"]["date"],
             ),
         )
         for g in fixtures

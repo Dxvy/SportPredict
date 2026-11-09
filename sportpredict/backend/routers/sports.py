@@ -25,12 +25,10 @@ from services.ai_insight import AIInsightError, InsightResponse, generate_match_
 from services.fixtures_aggregator import get_cached_fixtures
 from services.football_api import APIFootballError, get_fixtures, get_standings
 from services.job_status import get_status as get_job_status
-from services.odds_api import (
-    OddsAPIError,
-    annotate_with_value_bets,
-    find_match_odds,
-    get_league_odds,
-)
+from services.odds_api import annotate_with_value_bets, find_match_odds
+# Odds are read through the shared, budget-guarded cache: a live Odds API
+# call per request would drain the 500 credits/month plan in days.
+from services.odds_cache import football_league_odds
 from services.prediction import get_model_status, predict_match, reload_model
 from services.football_api import resolve_season  # add alongside the existing football_api imports
 
@@ -267,12 +265,9 @@ async def predict(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     if with_odds and home_name and away_name:
-        try:
-            odds_list   = await get_league_odds(league_id)
-            match_odds  = find_match_odds(odds_list, home_name, away_name)
-            result      = annotate_with_value_bets(result, match_odds)
-        except OddsAPIError as exc:
-            logger.warning("Odds API error (non-fatal): %s", exc)
+        odds_list   = await football_league_odds(league_id)
+        match_odds  = find_match_odds(odds_list, home_name, away_name)
+        result      = annotate_with_value_bets(result, match_odds)
 
     return PredictionResponse(
         home_team     = home_name or f"Team #{home_id}",
@@ -321,13 +316,10 @@ async def predict_batch(
     if not raw_fixtures:
         return []
 
-    # Optionally pre-fetch odds once for the whole league (one API call)
+    # Optionally read odds once for the whole league (from the shared cache)
     odds_list: list[dict] = []
     if with_odds:
-        try:
-            odds_list = await get_league_odds(league_id)
-        except OddsAPIError as exc:
-            logger.warning("Batch odds fetch failed (non-fatal): %s", exc)
+        odds_list = await football_league_odds(league_id)
 
     async def _predict_one(raw: dict) -> PredictionResponse | None:
         fixture   = raw.get("fixture", {})
@@ -349,7 +341,7 @@ async def predict_batch(
             return None
 
         if with_odds and odds_list:
-            match_odds = find_match_odds(odds_list, home_name, away_name)
+            match_odds = find_match_odds(odds_list, home_name, away_name, fixture.get("date"))
             result     = annotate_with_value_bets(result, match_odds)
 
         return PredictionResponse(
@@ -393,7 +385,7 @@ async def value_bets(
     above ``threshold``.
 
     Requires a valid ODDS_API_KEY in the environment — returns an empty list
-    if the odds fetch fails.
+    if no odds are available (cache empty, budget reached, fetch failed).
     """
     resolved_season = season if season is not None else resolve_season(league_id)
 
@@ -405,10 +397,9 @@ async def value_bets(
     if not raw_fixtures:
         return []
 
-    try:
-        odds_list = await get_league_odds(league_id)
-    except OddsAPIError as exc:
-        logger.warning("Odds unavailable for value-bets endpoint: %s", exc)
+    odds_list = await football_league_odds(league_id)
+    if not odds_list:
+        logger.warning("Odds unavailable for value-bets endpoint (league=%s)", league_id)
         return []
 
     results: list[ValueBetResponse] = []
@@ -430,7 +421,7 @@ async def value_bets(
             logger.warning("Prediction failed for %s vs %s: %s", home_name, away_name, exc)
             continue
 
-        match_odds = find_match_odds(odds_list, home_name, away_name)
+        match_odds = find_match_odds(odds_list, home_name, away_name, fixture.get("date"))
         annotated  = annotate_with_value_bets(pred, match_odds, threshold)
 
         if annotated.get("is_value_bet") and annotated.get("bookmaker_odds") is not None:

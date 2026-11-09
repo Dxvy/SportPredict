@@ -26,6 +26,8 @@ from datetime import datetime, timedelta, timezone
 from services.fixtures_aggregator import ALL_LEAGUE_CODES, get_cached_fixtures
 from services.football_api import resolve_season
 from services.job_status import record_precompute
+from services.odds_api import annotate_with_value_bets, find_match_odds
+from services.odds_cache import football_league_odds
 from services.prediction import predict_match
 from services.supabase_admin import get_admin_client
 
@@ -120,6 +122,10 @@ async def precompute_predictions() -> int:
 
         resolved_season = resolve_season(league_id)
 
+        # Bookmaker odds for value-bet detection, from the shared 24 h cache
+        # (one Odds API credit per league per TTL at most; [] if unavailable).
+        odds_list = await football_league_odds(league_id)
+
         for f in upcoming:
             fixture = f.get("fixture", {})
             fixture_id = fixture.get("id")
@@ -141,6 +147,9 @@ async def precompute_predictions() -> int:
                     fixture_id, home.get("name"), away.get("name"), exc,
                 )
                 continue
+
+            match_odds = find_match_odds(odds_list, home.get("name", ""), away.get("name", ""), fixture.get("date"))
+            result = annotate_with_value_bets(result, match_odds)
 
             row = {
                 "fixture_id":     fixture_id,

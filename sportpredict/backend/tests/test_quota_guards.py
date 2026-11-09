@@ -176,7 +176,8 @@ async def test_odds_upstream_zero_remaining_exhausts(monkeypatch):
 
 
 async def test_rugby_never_gets_odds(odds_calls):
-    game = {"league": {"id": 16}, "teams": {"home": {"name": "Toulouse"}, "away": {"name": "Toulon"}}}
+    game = {"league": {"id": 16}, "fixture": {"date": None},
+            "teams": {"home": {"name": "Toulouse"}, "away": {"name": "Toulon"}}}
     pred = {"prediction": "HOME", "home_prob": 60.0, "draw_prob": 4.0, "away_prob": 36.0}
     out = await odds_cache.annotate_multisport_prediction("rugby", game, pred)
     assert out["bookmaker_odds"] is None and out["is_value_bet"] is False
@@ -184,7 +185,8 @@ async def test_rugby_never_gets_odds(odds_calls):
 
 
 async def test_nba_prediction_is_annotated_from_cache(odds_calls):
-    game = {"league": {"id": 12}, "teams": {"home": {"name": "Boston Celtics"}, "away": {"name": "New York Knicks"}}}
+    game = {"league": {"id": 12}, "fixture": {"date": None},
+            "teams": {"home": {"name": "Boston Celtics"}, "away": {"name": "New York Knicks"}}}
     pred = {"prediction": "HOME", "home_prob": 70.0, "draw_prob": 0.0, "away_prob": 30.0}
     out = await odds_cache.annotate_multisport_prediction("basketball", game, pred)
     assert out["bookmaker_odds"] == 1.6

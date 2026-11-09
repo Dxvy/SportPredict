@@ -16,11 +16,10 @@ All odds fetching goes through services/odds_api.py's existing functions
   * multisport: NBA, Euroleague, NHL only. Rugby union is deliberately not
     mapped — The Odds API only has Australian rugby league (NRL), which is
     a different sport, so rugby fixtures always get bookmaker_odds = None.
-  * football: football-data.org competition codes. odds_api's own
-    LEAGUE_TO_ODDS_KEY is keyed by legacy API-Football numeric IDs, so the
-    existing get_league_odds() finds nothing for codes like "PL"; this
-    mapping lets the guest view and combos reuse get_odds() through the
-    cache instead of one live call per request.
+  * football: odds_api.LEAGUE_TO_ODDS_KEY (football-data.org codes). Every
+    football odds read — guest view, combos, the /predict and /value-bets
+    endpoints, the precompute job — goes through this cache, so no request
+    ever triggers a live, unbudgeted Odds API call.
 """
 
 from __future__ import annotations
@@ -35,6 +34,7 @@ from typing import Any
 import httpx
 
 from services.odds_api import (
+    LEAGUE_TO_ODDS_KEY,
     OddsAPIError,
     annotate_with_value_bets,
     extract_best_odds,
@@ -50,6 +50,8 @@ ODDS_MONTHLY_BUDGET = int(os.getenv("ODDS_MONTHLY_BUDGET", "450"))
 _USAGE_URL = "https://api.the-odds-api.com/v4/sports"
 _USAGE_SYNC_INTERVAL_SECONDS = 30 * 60
 _ERROR_BACKOFF_SECONDS = 30 * 60
+# A 4xx (e.g. an out-of-season competition) won't fix itself soon: wait a full TTL.
+_CLIENT_ERROR_BACKOFF_SECONDS = ODDS_CACHE_TTL_SECONDS
 _COLD_WAIT_SECONDS = 15.0
 _CREDITS_PER_FETCH = 1  # get_odds() defaults: regions="eu", markets="h2h"
 
@@ -57,21 +59,6 @@ MULTISPORT_ODDS_KEYS: dict[tuple[str, int], str] = {
     ("basketball", 12):  "basketball_nba",
     ("basketball", 120): "basketball_euroleague",
     ("hockey", 57):      "icehockey_nhl",
-}
-
-FOOTBALL_ODDS_KEYS: dict[str, str] = {
-    "PL":  "soccer_epl",
-    "ELC": "soccer_efl_champ",
-    "FL1": "soccer_france_ligue_one",
-    "PD":  "soccer_spain_la_liga",
-    "BL1": "soccer_germany_bundesliga",
-    "SA":  "soccer_italy_serie_a",
-    "PPL": "soccer_portugal_primeira_liga",
-    "DED": "soccer_netherlands_eredivisie",
-    "BSA": "soccer_brazil_campeonato",
-    "CL":  "soccer_uefa_champs_league",
-    "EC":  "soccer_uefa_european_championship",
-    "WC":  "soccer_fifa_world_cup",
 }
 
 _cache: dict[str, dict[str, Any]] = {}
@@ -85,7 +72,7 @@ def _clock() -> float:
 
 
 def football_sport_key(competition_code: str) -> str | None:
-    return FOOTBALL_ODDS_KEYS.get(competition_code)
+    return LEAGUE_TO_ODDS_KEY.get(competition_code)
 
 
 def multisport_sport_key(sport: str, league_id: int | None) -> str | None:
@@ -176,8 +163,10 @@ async def refresh_odds(sport_key: str) -> None:
         data = await get_odds(sport_key)
     except (OddsAPIError, httpx.HTTPError) as exc:
         logger.warning("odds_cache: %s refresh failed (serving stale): %s", sport_key, exc)
+        status = getattr(exc, "status_code", None)
+        client_error = status is not None and 400 <= status < 500 and status != 429
         entry["last_error"] = str(exc)
-        entry["next_refresh_at"] = _clock() + _ERROR_BACKOFF_SECONDS
+        entry["next_refresh_at"] = _clock() + (_CLIENT_ERROR_BACKOFF_SECONDS if client_error else _ERROR_BACKOFF_SECONDS)
         return
 
     _usage_entry()["used"] += _CREDITS_PER_FETCH
@@ -222,9 +211,19 @@ async def read_odds_or_wait(sport_key: str) -> dict[str, Any]:
 # Matching helpers
 # ---------------------------------------------------------------------------
 
-def best_prices(odds_list: list[dict], home_team: str, away_team: str, allow_draw: bool) -> dict | None:
+async def football_league_odds(competition_code: str) -> list[dict]:
+    """Cached odds events for a football competition ([] if unmapped or unavailable)."""
+    sport_key = football_sport_key(competition_code)
+    if sport_key is None:
+        return []
+    return (await read_odds_or_wait(sport_key))["data"]
+
+
+def best_prices(
+    odds_list: list[dict], home_team: str, away_team: str, allow_draw: bool, kickoff: str | None = None,
+) -> dict | None:
     """Best decimal price per outcome for one match, or None if not listed."""
-    match = find_match_odds(odds_list, home_team, away_team)
+    match = find_match_odds(odds_list, home_team, away_team, kickoff)
     if match is None:
         return None
     prices = {
@@ -246,7 +245,9 @@ async def annotate_multisport_prediction(sport: str, game: dict, prediction: dic
     if sport_key is None:
         return {**prediction, "is_value_bet": False, "bookmaker_odds": None, "edge": None}
     entry = await read_odds_or_wait(sport_key)
-    match = find_match_odds(entry["data"], game["teams"]["home"]["name"], game["teams"]["away"]["name"])
+    match = find_match_odds(
+        entry["data"], game["teams"]["home"]["name"], game["teams"]["away"]["name"], game["fixture"]["date"],
+    )
     return annotate_with_value_bets(prediction, match)
 
 

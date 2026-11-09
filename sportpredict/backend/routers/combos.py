@@ -113,7 +113,7 @@ async def _football_legs(next_days: int) -> list[Leg]:
         if odds is None and sport_key:
             if sport_key not in odds_by_key:
                 odds_by_key[sport_key] = (await read_odds_or_wait(sport_key))["data"]
-            prices = best_prices(odds_by_key[sport_key], home, away, allow_draw=True)
+            prices = best_prices(odds_by_key[sport_key], home, away, allow_draw=True, kickoff=row.get("kickoff_at"))
             odds = prices[_PRICE_KEY[pick]] if prices else None
 
         legs.append(Leg(
