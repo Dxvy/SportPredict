@@ -4,7 +4,7 @@ Shared TTL cache in front of The Odds API, keyed by sport_key.
 All odds fetching goes through services/odds_api.py's existing functions
 (imported, never modified). This module only adds:
 
-- A per-sport_key cache (ODDS_CACHE_TTL_SECONDS, default 6 h) with
+- A per-sport_key cache (ODDS_CACHE_TTL_SECONDS, default 24 h) with
   stale-while-revalidate reads, single-flight refreshes and error backoff.
 - A monthly budget guard (ODDS_MONTHLY_BUDGET, default 450 of the free plan's
   500 credits). Football's existing endpoints spend from the same key, so
@@ -44,7 +44,7 @@ from services.odds_api import (
 
 logger = logging.getLogger(__name__)
 
-ODDS_CACHE_TTL_SECONDS = int(os.getenv("ODDS_CACHE_TTL_SECONDS", str(6 * 60 * 60)))
+ODDS_CACHE_TTL_SECONDS = int(os.getenv("ODDS_CACHE_TTL_SECONDS", str(24 * 60 * 60)))
 ODDS_MONTHLY_BUDGET = int(os.getenv("ODDS_MONTHLY_BUDGET", "450"))
 
 _USAGE_URL = "https://api.the-odds-api.com/v4/sports"

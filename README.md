@@ -94,7 +94,7 @@ Pour cloner le projet et le lancer en local sans tout configurer :
 |--------|---------------|-----------|-------|
 | football-data.org | 10 req/min | limiteur 9 req/min | fixtures toutes les 10 min |
 | api-sports (par sport) | 100 req/jour | `API_SPORTS_DAILY_BUDGET=90` | matchs 3 h, classements 12 h |
-| The Odds API | 500 crédits/mois | `ODDS_MONTHLY_BUDGET=450` | 6 h par compétition |
+| The Odds API | 500 crédits/mois | `ODDS_MONTHLY_BUDGET=450` | 24 h par compétition |
 
 Une fois un budget atteint, l'API sert le dernier cache disponible au lieu d'appeler la source.
 `GET /api/multisport/status` (connecté) affiche la fraîcheur des caches et la consommation.
