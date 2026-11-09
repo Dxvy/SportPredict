@@ -12,6 +12,7 @@ import SelectedBalls from "@/components/lottery/SelectedBalls";
 import SavedGridsList from "@/components/lottery/SavedGridsList";
 import { cn } from "@/lib/utils";
 import { authHeaders, fetchLotteryInsight } from "@/lib/api";
+import RequireSession from "@/components/RequireSession";
 import {
   LOTTERY_CONFIGS,
   STRATEGIES,
@@ -51,7 +52,16 @@ async function fetchSuggestion(
 
 // ── Page component ─────────────────────────────────────────────────────────
 
+// Every lottery endpoint requires a session (see backend main.py).
 export default function LotteryPage() {
+  return (
+    <RequireSession>
+      <LotteryContent />
+    </RequireSession>
+  );
+}
+
+function LotteryContent() {
   // Controls
   const [lottery,  setLottery]  = useState<LotteryId>("loto");
   const [strategy, setStrategy] = useState<Strategy>("balanced");
