@@ -1,11 +1,15 @@
+// comingSoon sports are shown as "bientôt" and can't be selected.
+// Tennis is out of scope (no cache, endpoints, or combos). Basketball,
+// hockey, rugby and baseball are in stand-by (backend MULTISPORT_ENABLED)
+// until a data source serving the current season replaces api-sports' free
+// plan — remove their flag when it's switched back on.
 export const sportsList = [
   { id: "football", icon: "⚽", label: "Football", apiId: 1 },
-  { id: "basketball", icon: "🏀", label: "Basketball", apiId: 2 },
-  // Tennis is out of scope (no cache, endpoints, or combos) — shown as "bientôt" only.
+  { id: "basketball", icon: "🏀", label: "Basketball", apiId: 2, comingSoon: true },
   { id: "tennis", icon: "🎾", label: "Tennis", apiId: 3, comingSoon: true },
-  { id: "hockey", icon: "🏒", label: "Hockey", apiId: 4 },
-  { id: "rugby", icon: "🏉", label: "Rugby", apiId: 5 },
-  { id: "baseball", icon: "⚾", label: "Baseball", apiId: 6 },
+  { id: "hockey", icon: "🏒", label: "Hockey", apiId: 4, comingSoon: true },
+  { id: "rugby", icon: "🏉", label: "Rugby", apiId: 5, comingSoon: true },
+  { id: "baseball", icon: "⚾", label: "Baseball", apiId: 6, comingSoon: true },
 ];
 
 // Leagues by country mapping

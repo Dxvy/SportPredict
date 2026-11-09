@@ -27,6 +27,8 @@ def _isolate_external_apis(monkeypatch):
     monkeypatch.setattr(api_sports, "_make_client", _no_network_client)
     monkeypatch.setattr(odds_cache, "get_odds", _no_network_odds)
     monkeypatch.setattr(odds_cache, "_sync_usage", _no_usage_sync)
+    # Multisport is in stand-by by default; tests exercise the enabled path.
+    monkeypatch.setattr(aggregator, "ENABLED", True)
 
     api_sports._quota.clear()
     api_sports._limiters.clear()

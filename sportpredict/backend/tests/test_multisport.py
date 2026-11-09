@@ -174,3 +174,13 @@ class TestAggregatorCache:
         entry = aggregator._games_cache[("basketball", 12)]
         assert entry["next_refresh_at"] == aggregator._CLIENT_ERROR_BACKOFF_SECONDS
         assert "plan" in entry["last_error"]
+
+    async def test_standby_makes_no_api_calls(self, monkeypatch):
+        calls: list[int] = []
+        self._stub_games(monkeypatch, calls)
+        monkeypatch.setattr(aggregator, "ENABLED", False)
+        assert aggregator.upcoming_fixtures("basketball")["fixtures"] == []
+        assert await aggregator.upcoming_predictions("hockey") == []
+        await aggregator.warm_multisport_caches()
+        await asyncio.sleep(0)
+        assert calls == [] and aggregator._inflight == {}

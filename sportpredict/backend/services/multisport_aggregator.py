@@ -47,6 +47,11 @@ SPORT_SERVICES: dict[str, ModuleType] = {
 
 FIXTURES_TTL_SECONDS = int(os.getenv("MULTISPORT_FIXTURES_TTL_SECONDS", str(3 * 60 * 60)))
 STANDINGS_TTL_SECONDS = int(os.getenv("MULTISPORT_STANDINGS_TTL_SECONDS", str(12 * 60 * 60)))
+# Stand-by switch: api-sports' free plan doesn't serve current seasons, so the
+# api-sports sports are off by default — no league is read, refreshed or
+# warmed up, hence zero api-sports requests. Set to true once a plan/source
+# that serves the current season is in place.
+ENABLED = os.getenv("MULTISPORT_ENABLED", "false").lower() in ("1", "true", "yes")
 WARMUP_ON_STARTUP = os.getenv("MULTISPORT_WARMUP_ON_STARTUP", "true").lower() not in ("0", "false", "no")
 
 # How long to wait before retrying after a failed refresh.
@@ -76,7 +81,9 @@ def _clock() -> float:
 
 
 def league_ids(sport: str) -> list[int]:
-    """Configured league IDs for a sport (placeholders with id=None excluded)."""
+    """Configured league IDs for a sport (placeholders with id=None excluded; none in stand-by)."""
+    if not ENABLED:
+        return []
     return [lid for lid, comp in SPORT_SERVICES[sport].COMPETITIONS.items() if comp.id is not None]
 
 

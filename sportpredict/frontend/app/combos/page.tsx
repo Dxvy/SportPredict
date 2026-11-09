@@ -20,10 +20,14 @@ import {
 import { useSessionStatus } from "@/lib/useSessionStatus";
 import { cn } from "@/lib/utils";
 
-// Sports available in combos (tennis and baseball are out of scope).
+// Sports offered in combos (tennis and baseball are out of scope).
 const COMBO_SPORTS: ComboSport[] = ["basketball", "hockey", "rugby", "football"];
 
 const SPORT_META = Object.fromEntries(sportsList.map((s) => [s.id, s]));
+
+// Sports in stand-by ("bientôt") stay visible but can't be selected.
+const isComingSoon = (sport: string) => Boolean(SPORT_META[sport] && "comingSoon" in SPORT_META[sport]);
+const AVAILABLE_COMBO_SPORTS = COMBO_SPORTS.filter((s) => !isComingSoon(s));
 
 // Same accent palette as the dashboard's stat cards (green / amber / red).
 const RISK_STYLES: Record<RiskLevel, { label: string; active: string; badge: string }> = {
@@ -102,7 +106,7 @@ export default function CombosPage() {
   const session = useSessionStatus();
   const locked = session !== "user";
 
-  const [sports, setSports] = useState<ComboSport[]>(COMBO_SPORTS);
+  const [sports, setSports] = useState<ComboSport[]>(AVAILABLE_COMBO_SPORTS);
   const [risk, setRisk] = useState<RiskLevel>("low");
   const [numLegs, setNumLegs] = useState(3);
   const [stake, setStake] = useState(10);
@@ -182,14 +186,17 @@ export default function CombosPage() {
                       key={s}
                       type="button"
                       onClick={() => toggleSport(s)}
+                      disabled={isComingSoon(s)}
+                      title={isComingSoon(s) ? "Bientôt disponible" : undefined}
                       aria-pressed={sports.includes(s)}
                       className={cn(
                         "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
                         sports.includes(s) ? "bg-blue-600 text-white" : "bg-muted text-muted-foreground hover:text-foreground",
-                        "disabled:cursor-not-allowed",
+                        "disabled:cursor-not-allowed disabled:opacity-40",
                       )}
                     >
                       <span>{SPORT_META[s]?.icon}</span> {SPORT_META[s]?.label ?? s}
+                      {isComingSoon(s) && <span className="text-[9px] uppercase">bientôt</span>}
                     </button>
                   ))}
                 </div>
