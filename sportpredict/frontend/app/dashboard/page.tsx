@@ -20,6 +20,10 @@ import {
   Download,
   ChevronUp,
   ChevronDown,
+  Wallet,
+  Pencil,
+  Check,
+  X,
 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,7 +32,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import NavUser from "@/components/NavUser";
 import RequireSession from "@/components/RequireSession";
-import { supabase } from "@/lib/supabase";
+import { supabase, updatePredictionBet } from "@/lib/supabase";
+import {
+  betProfit,
+  formatMoney,
+  gainRecap,
+  hasBet,
+  toAmount,
+} from "@/lib/bets";
 import { leaguesByCountry } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
@@ -46,6 +57,9 @@ interface PredictionRow {
   result: string | null;
   correct: boolean | null;
   created_at: string;
+  // Bet actually placed by the user (null when none was recorded)
+  stake: number | string | null;
+  odds: number | string | null;
 }
 
 type SortKey = "created_at" | "league" | "confidence" | "correct";
@@ -84,6 +98,9 @@ function exportToCSV(rows: PredictionRow[]) {
     "Match Date",
     "Result",
     "Correct",
+    "Stake (€)",
+    "Odds",
+    "Profit (€)",
   ];
   const lines = rows.map((r) => [
     format(parseISO(r.created_at), "yyyy-MM-dd HH:mm"),
@@ -96,6 +113,9 @@ function exportToCSV(rows: PredictionRow[]) {
     r.matchDate,
     r.result ?? "Pending",
     r.correct === null ? "Pending" : r.correct ? "Yes" : "No",
+    toAmount(r.stake)?.toFixed(2) ?? "",
+    toAmount(r.odds)?.toFixed(2) ?? "",
+    betProfit(r)?.toFixed(2) ?? "",
   ]);
 
   const csv = [headers, ...lines]
@@ -224,6 +244,224 @@ function SortHeader({
   );
 }
 
+// ── Bet editing (issue #12) ───────────────────────────────────────────────────
+
+function parseAmount(raw: string): number | null {
+  const n = Number(raw.replace(",", "."));
+  return raw.trim() === "" || !Number.isFinite(n) ? null : n;
+}
+
+function BetCell({
+  row,
+  onSaved,
+}: {
+  row: PredictionRow;
+  onSaved: (id: string, stake: number | null, odds: number | null) => void;
+}) {
+  const stake = toAmount(row.stake);
+  const odds = toAmount(row.odds);
+  const [editing, setEditing] = useState(false);
+  const [stakeInput, setStakeInput] = useState("");
+  const [oddsInput, setOddsInput] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function startEdit() {
+    setStakeInput(stake?.toString() ?? "");
+    setOddsInput(odds?.toString() ?? "");
+    setError(null);
+    setEditing(true);
+  }
+
+  async function save(clear = false) {
+    const newStake = clear ? null : parseAmount(stakeInput);
+    const newOdds = clear ? null : parseAmount(oddsInput);
+    if (!clear) {
+      // Both fields are required together, matching the DB constraints
+      if (newStake === null || newStake <= 0) return setError("Stake > 0");
+      if (newOdds === null || newOdds < 1) return setError("Odds ≥ 1");
+    }
+    setSaving(true);
+    setError(null);
+    const { error: err } = await updatePredictionBet(row.id, {
+      stake: newStake,
+      odds: newOdds,
+    });
+    setSaving(false);
+    if (err) {
+      setError("Save failed");
+      return;
+    }
+    onSaved(row.id, newStake, newOdds);
+    setEditing(false);
+  }
+
+  if (editing) {
+    const inputClass =
+      "h-6 w-14 rounded border border-border bg-background px-1 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600/30";
+    return (
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-1">
+          <input
+            inputMode="decimal"
+            placeholder="€"
+            aria-label="Stake"
+            value={stakeInput}
+            onChange={(e) => setStakeInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && save()}
+            className={inputClass}
+            autoFocus
+          />
+          <span className="text-muted-foreground">@</span>
+          <input
+            inputMode="decimal"
+            placeholder="odds"
+            aria-label="Odds"
+            value={oddsInput}
+            onChange={(e) => setOddsInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && save()}
+            className={inputClass}
+          />
+          <button
+            onClick={() => save()}
+            disabled={saving}
+            aria-label="Save bet"
+            className="rounded p-0.5 text-green-600 hover:bg-muted disabled:opacity-40"
+          >
+            <Check className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={() => setEditing(false)}
+            disabled={saving}
+            aria-label="Cancel"
+            className="rounded p-0.5 text-muted-foreground hover:bg-muted"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <div className="flex items-center gap-2 text-[10px]">
+          {error && <span className="text-red-500">{error}</span>}
+          {stake !== null && (
+            <button
+              onClick={() => save(true)}
+              disabled={saving}
+              className="text-muted-foreground hover:text-foreground hover:underline"
+            >
+              Remove bet
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (stake === null || odds === null) {
+    return (
+      <button
+        onClick={startEdit}
+        className="text-[11px] text-blue-600 hover:underline dark:text-blue-400"
+      >
+        + Add bet
+      </button>
+    );
+  }
+
+  return (
+    <button
+      onClick={startEdit}
+      className="group inline-flex items-center gap-1 tabular-nums"
+      aria-label="Edit bet"
+    >
+      {formatMoney(stake)}
+      <span className="text-muted-foreground">@ {odds.toFixed(2)}</span>
+      <Pencil className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-60" />
+    </button>
+  );
+}
+
+function GainRecapCard({ rows }: { rows: PredictionRow[] }) {
+  const recap = useMemo(() => gainRecap(rows), [rows]);
+
+  if (recap.betCount === 0) {
+    return (
+      <Card className="mb-6">
+        <CardContent className="flex items-center gap-3 pt-5 text-sm text-muted-foreground">
+          <Wallet className="h-4 w-4 shrink-0" />
+          <p>
+            Track your real gains: use <span className="font-medium text-foreground">+ Add bet</span>{" "}
+            in the history below to enter the stake and odds you played.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const profitClass =
+    recap.profit > 0
+      ? "text-green-600 dark:text-green-400"
+      : recap.profit < 0
+      ? "text-red-500 dark:text-red-400"
+      : "text-foreground";
+
+  const items: { label: string; value: string; sub?: string; className?: string }[] = [
+    {
+      label: "Net gain",
+      value: formatMoney(recap.profit, true),
+      sub: `${recap.wonCount} won of ${recap.resolvedCount} settled`,
+      className: profitClass,
+    },
+    {
+      label: "ROI",
+      value:
+        recap.roi === null
+          ? "—"
+          : `${recap.roi > 0 ? "+" : ""}${recap.roi.toFixed(1)}%`,
+      sub: "on settled stakes",
+      className: profitClass,
+    },
+    {
+      label: "Staked",
+      value: formatMoney(recap.staked),
+      sub: `returned ${formatMoney(recap.returned)}`,
+    },
+    {
+      label: "Pending",
+      value: formatMoney(recap.pendingStake),
+      sub:
+        recap.pendingStake > 0
+          ? `up to ${formatMoney(recap.pendingReturn)} back`
+          : "No open bets",
+    },
+  ];
+
+  return (
+    <Card className="mb-6">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-sm">
+          <Wallet className="h-4 w-4" />
+          Gain Recap
+          <span className="font-normal text-muted-foreground">
+            ({recap.betCount} bet{recap.betCount !== 1 ? "s" : ""} recorded)
+          </span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="grid grid-cols-2 gap-4 pb-5 lg:grid-cols-4">
+        {items.map((it) => (
+          <div key={it.label}>
+            <p className="text-xs text-muted-foreground">{it.label}</p>
+            <p className={cn("mt-0.5 text-xl font-bold tabular-nums", it.className)}>
+              {it.value}
+            </p>
+            {it.sub && (
+              <p className="mt-0.5 text-[11px] text-muted-foreground">{it.sub}</p>
+            )}
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
 // ── Skeleton loaders ──────────────────────────────────────────────────────────
 
 function StatsSkeleton() {
@@ -282,6 +520,7 @@ function DashboardContent() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [valueBetsOnly, setValueBetsOnly] = useState(false);
+  const [betsOnly, setBetsOnly] = useState(false);
 
   // ── Table sort ───────────────────────────────────────────────────────────
   const [sortKey, setSortKey] = useState<SortKey>("created_at");
@@ -331,11 +570,16 @@ function DashboardContent() {
       if (sport !== "all" && getSport(r.league) !== sport) return false;
       if (league !== "all" && r.league !== league) return false;
       if (valueBetsOnly && !r.isValueBet) return false;
+      if (betsOnly && !hasBet(r)) return false;
       if (dateFrom && r.created_at.slice(0, 10) < dateFrom) return false;
       if (dateTo && r.created_at.slice(0, 10) > dateTo) return false;
       return true;
     });
-  }, [rows, sport, league, valueBetsOnly, dateFrom, dateTo]);
+  }, [rows, sport, league, valueBetsOnly, betsOnly, dateFrom, dateTo]);
+
+  function handleBetSaved(id: string, stake: number | null, odds: number | null) {
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, stake, odds } : r)));
+  }
 
   // ── Stats ─────────────────────────────────────────────────────────────────
   const resolved = useMemo(
@@ -537,12 +781,26 @@ function DashboardContent() {
             Value bets only
           </button>
 
+          {/* Bets with a recorded stake */}
+          <button
+            onClick={() => setBetsOnly((v) => !v)}
+            className={cn(
+              "flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors",
+              betsOnly
+                ? "border-blue-500 bg-blue-600 text-white"
+                : "border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+            )}
+          >
+            My bets only
+          </button>
+
           {/* Clear */}
           {(sport !== "all" ||
             league !== "all" ||
             dateFrom ||
             dateTo ||
-            valueBetsOnly) && (
+            valueBetsOnly ||
+            betsOnly) && (
             <button
               onClick={() => {
                 setSport("all");
@@ -550,6 +808,7 @@ function DashboardContent() {
                 setDateFrom("");
                 setDateTo("");
                 setValueBetsOnly(false);
+                setBetsOnly(false);
               }}
               className="text-xs text-blue-600 hover:underline dark:text-blue-400"
             >
@@ -615,6 +874,9 @@ function DashboardContent() {
             />
           </div>
         )}
+
+        {/* ── Gain recap (real stakes entered by the user) ── */}
+        {!loading && <GainRecapCard rows={filtered} />}
 
         {/* ── ROI Chart ── */}
         <Card className="mb-6">
@@ -712,7 +974,7 @@ function DashboardContent() {
               </div>
             ) : (
               <div className="overflow-x-auto -mx-4 px-4">
-                <table className="w-full min-w-[720px] text-xs">
+                <table className="w-full min-w-[900px] text-xs">
                   <thead>
                     <tr className="border-b border-border text-muted-foreground">
                       <th className="pb-2 pr-4 text-left font-medium">
@@ -751,7 +1013,7 @@ function DashboardContent() {
                       <th className="pb-2 pr-4 text-left font-medium">
                         Result
                       </th>
-                      <th className="pb-2 text-left font-medium">
+                      <th className="pb-2 pr-4 text-left font-medium">
                         <SortHeader
                           label="Correct"
                           sortKey="correct"
@@ -760,6 +1022,8 @@ function DashboardContent() {
                           onSort={toggleSort}
                         />
                       </th>
+                      <th className="pb-2 pr-4 text-left font-medium">Bet</th>
+                      <th className="pb-2 text-right font-medium">P/L</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -839,7 +1103,7 @@ function DashboardContent() {
                         </td>
 
                         {/* Correct */}
-                        <td className="py-2.5">
+                        <td className="py-2.5 pr-4">
                           {r.correct === null ? (
                             <span className="text-muted-foreground/60">—</span>
                           ) : r.correct ? (
@@ -851,6 +1115,35 @@ function DashboardContent() {
                               ✗
                             </span>
                           )}
+                        </td>
+
+                        {/* Bet */}
+                        <td className="py-2.5 pr-4">
+                          <BetCell row={r} onSaved={handleBetSaved} />
+                        </td>
+
+                        {/* Profit / loss */}
+                        <td className="py-2.5 text-right tabular-nums">
+                          {(() => {
+                            const p = betProfit(r);
+                            if (p === null) {
+                              return <span className="text-muted-foreground/60">—</span>;
+                            }
+                            return (
+                              <span
+                                className={cn(
+                                  "font-medium",
+                                  p > 0
+                                    ? "text-green-600 dark:text-green-400"
+                                    : p < 0
+                                    ? "text-red-500 dark:text-red-400"
+                                    : "text-muted-foreground"
+                                )}
+                              >
+                                {formatMoney(p, true)}
+                              </span>
+                            );
+                          })()}
                         </td>
                       </tr>
                     ))}

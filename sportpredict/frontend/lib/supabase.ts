@@ -38,6 +38,22 @@ export async function savePrediction(data: {
   });
 }
 
+/**
+ * Record (or clear, with nulls) the stake and odds actually bet on a saved
+ * prediction. RLS only allows users to update these two columns on their own rows.
+ */
+export async function updatePredictionBet(
+  id: string,
+  bet: { stake: number | null; odds: number | null },
+) {
+  return supabase
+    .from("prediction_history")
+    .update({ stake: bet.stake, odds: bet.odds })
+    .eq("id", id)
+    .select("id, stake, odds")
+    .single();
+}
+
 export interface MatchPredictionRow {
   fixture_id: number | string;
   home_prob: number;
