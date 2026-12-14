@@ -7,7 +7,8 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from routers import combos, lottery, multisport, notifications, public, sports
+from routers import admin, combos, lottery, multisport, notifications, public, sports
+from services.admin_auth import require_admin
 from services.auth import require_user
 from services.fixtures_aggregator import refresh_all_fixtures
 from services.multisport_aggregator import warm_multisport_caches
@@ -58,6 +59,8 @@ async def lifespan(app: FastAPI):
     scheduler.add_job(refresh_all_fixtures, "interval", minutes=10, id="refresh_all_fixtures", **_JOB_DEFAULTS)
     scheduler.add_job(precompute_predictions, "interval", minutes=30, id="precompute_predictions", **_JOB_DEFAULTS)
     scheduler.start()
+    # Exposed so the admin panel can show each job's next run time.
+    app.state.scheduler = scheduler
     asyncio.create_task(_startup_fixtures_then_predictions())
     # One api-sports call per configured league, then on-demand refresh only
     # (stale-while-revalidate) — no recurring job, to protect the daily quota.
@@ -93,9 +96,12 @@ app.include_router(public.router, prefix="/api/public", dependencies=[Depends(gu
 _auth = [Depends(require_user)]
 app.include_router(sports.router, prefix="/api/sports", dependencies=_auth)
 app.include_router(lottery.router, prefix="/api/lottery", dependencies=_auth)
-app.include_router(notifications.router, prefix="/api/notifications", dependencies=_auth)
+# Manual resolution burns football-data.org quota: admins only.
+app.include_router(notifications.router, prefix="/api/notifications", dependencies=[Depends(require_admin)])
 app.include_router(multisport.router, prefix="/api/multisport", dependencies=_auth)
 app.include_router(combos.router, prefix="/api/combos", dependencies=_auth)
+# Per-route auth inside: /me needs a session, everything else an admin.
+app.include_router(admin.router, prefix="/api/admin")
 
 
 @app.get("/")

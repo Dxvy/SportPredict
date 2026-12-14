@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut } from "lucide-react";
+import Link from "next/link";
+import { LogOut, Shield } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import PushNotificationToggle from "@/components/PushNotificationToggle";
+import { fetchIsAdmin } from "@/lib/admin-api";
 
 type UserInfo = { email?: string; avatarUrl?: string };
 
@@ -12,6 +14,7 @@ export default function NavUser() {
   const router = useRouter();
   const [user, setUser] = useState<UserInfo | null>(null);
   const [open, setOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -39,6 +42,19 @@ export default function NavUser() {
 
     return () => subscription.unsubscribe();
   }, []);
+
+  // The backend decides who is an admin (ADMIN_EMAILS); ask once per signed-in user.
+  const userEmail = user?.email;
+  useEffect(() => {
+    if (!userEmail) return;
+    let cancelled = false;
+    fetchIsAdmin().then((ok) => {
+      if (!cancelled) setIsAdmin(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userEmail]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -96,6 +112,16 @@ export default function NavUser() {
             {user.email}
           </p>
           <PushNotificationToggle />
+          {isAdmin && (
+            <Link
+              href="/admin"
+              onClick={() => setOpen(false)}
+              className="flex w-full items-center gap-2 px-3 py-2.5 text-sm text-foreground transition-colors hover:bg-muted"
+            >
+              <Shield className="h-3.5 w-3.5" />
+              Admin
+            </Link>
+          )}
           <button
             onClick={logout}
             className="flex w-full items-center gap-2 px-3 py-2.5 text-sm text-foreground transition-colors hover:bg-muted"

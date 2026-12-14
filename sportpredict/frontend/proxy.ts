@@ -37,9 +37,12 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   // /sports and /combos stay reachable without a session: guests get the
   // odds-only view and a locked combos page. /lottery calls protected
-  // backend endpoints, so it requires a session.
+  // backend endpoints, so it requires a session. /admin additionally checks
+  // admin rights client-side; the backend enforces them on every call.
   const isProtected =
-    pathname.startsWith("/dashboard") || pathname.startsWith("/lottery");
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/lottery") ||
+    pathname.startsWith("/admin");
 
   if (isProtected && !user) {
     const loginUrl = request.nextUrl.clone();
