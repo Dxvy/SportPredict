@@ -3,6 +3,8 @@ import type { Match } from "@/lib/types";
 export const mockMatches: Match[] = [
   {
     id: "1",
+    fixtureId: null,
+    kickoffAt: null,
     homeTeam: "Paris Saint-Germain",
     awayTeam: "Olympique Lyonnais",
     homeProb: 62,
@@ -19,6 +21,8 @@ export const mockMatches: Match[] = [
   },
   {
     id: "2",
+    fixtureId: null,
+    kickoffAt: null,
     homeTeam: "Olympique de Marseille",
     awayTeam: "AS Monaco",
     homeProb: 38,
@@ -35,6 +39,8 @@ export const mockMatches: Match[] = [
   },
   {
     id: "3",
+    fixtureId: null,
+    kickoffAt: null,
     homeTeam: "Stade Rennais",
     awayTeam: "LOSC Lille",
     homeProb: 29,
@@ -51,6 +57,8 @@ export const mockMatches: Match[] = [
   },
   {
     id: "4",
+    fixtureId: null,
+    kickoffAt: null,
     homeTeam: "Arsenal",
     awayTeam: "Manchester City",
     homeProb: 33,
@@ -67,6 +75,8 @@ export const mockMatches: Match[] = [
   },
   {
     id: "5",
+    fixtureId: null,
+    kickoffAt: null,
     homeTeam: "Liverpool",
     awayTeam: "Chelsea",
     homeProb: 54,
@@ -83,6 +93,8 @@ export const mockMatches: Match[] = [
   },
   {
     id: "6",
+    fixtureId: null,
+    kickoffAt: null,
     homeTeam: "Real Madrid",
     awayTeam: "FC Barcelona",
     homeProb: 45,
@@ -99,6 +111,8 @@ export const mockMatches: Match[] = [
   },
   {
     id: "7",
+    fixtureId: null,
+    kickoffAt: null,
     homeTeam: "Atletico Madrid",
     awayTeam: "Sevilla FC",
     homeProb: 56,
@@ -115,6 +129,8 @@ export const mockMatches: Match[] = [
   },
   {
     id: "8",
+    fixtureId: null,
+    kickoffAt: null,
     homeTeam: "Bayern Munich",
     awayTeam: "Real Madrid",
     homeProb: 42,

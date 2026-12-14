@@ -5,7 +5,7 @@ import { Save, CheckCircle, AlertCircle, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { fetchMatchInsight } from "@/lib/api";
+import { fetchMatchInsight, InsightError } from "@/lib/api";
 import type { Match } from "@/lib/types";
 
 const OUTCOMES = ["HOME", "DRAW", "AWAY"] as const;
@@ -45,6 +45,8 @@ function ConfidenceBar({ value }: { value: number }) {
 }
 
 export default function MatchCard({
+  fixtureId,
+  kickoffAt,
   homeTeam,
   awayTeam,
   homeProb,
@@ -55,17 +57,20 @@ export default function MatchCard({
   isValueBet,
   matchDate,
   league,
+  leagueId,
   homeForm,
   awayForm,
 }: Match) {
   const probs = { HOME: homeProb, DRAW: drawProb, AWAY: awayProb };
 
   const [saving, setSaving] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<"idle" | "ok" | "err">("idle");
+  const [saveStatus, setSaveStatus] = useState<"idle" | "ok" | "auth" | "err">("idle");
+  // Saving needs a real prediction and a match id, otherwise it can never be resolved
+  const canSave = confidence > 0 && fixtureId != null;
 
   const [insight, setInsight] = useState<string | null>(null);
   const [insightLoading, setInsightLoading] = useState(false);
-  const [insightError, setInsightError] = useState(false);
+  const [insightError, setInsightError] = useState<string | null>(null);
 
   async function handleInsight() {
     if (insight) {
@@ -73,30 +78,32 @@ export default function MatchCard({
       return;
     }
     setInsightLoading(true);
-    setInsightError(false);
+    setInsightError(null);
     try {
       const { insight: text } = await fetchMatchInsight({
         homeTeam, awayTeam, league, homeProb, drawProb, awayProb,
         prediction, confidence, isValueBet, homeForm, awayForm,
       });
       setInsight(text);
-    } catch {
-      setInsightError(true);
+    } catch (err) {
+      setInsightError(err instanceof InsightError ? err.reason : "network");
     } finally {
       setInsightLoading(false);
     }
   }
 
   async function handleSave() {
+    if (!canSave || fixtureId == null) return;
     setSaving(true);
     setSaveStatus("idle");
     try {
-      const { savePrediction } = await import("@/lib/supabase");
+      const { savePrediction, NotLoggedInError } = await import("@/lib/supabase");
       const result = await savePrediction({
         homeTeam, awayTeam, league, prediction, confidence, isValueBet, matchDate,
+        fixtureId, kickoffAt, leagueId,
       });
-      if (result?.error) {
-        setSaveStatus("err");
+      if (result.error) {
+        setSaveStatus(result.error instanceof NotLoggedInError ? "auth" : "err");
       } else {
         setSaveStatus("ok");
         setTimeout(() => setSaveStatus("idle"), 3000);
@@ -186,7 +193,8 @@ export default function MatchCard({
         <div className="flex items-center gap-2 pt-0.5">
           <button
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || !canSave}
+            title={!canSave ? "No prediction available to save yet" : undefined}
             className={cn(
               "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
               "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground",
@@ -214,14 +222,19 @@ export default function MatchCard({
               <CheckCircle className="h-3 w-3" /> Saved
             </span>
           )}
-          {saveStatus === "err" && (
+          {saveStatus === "auth" && (
             <span className="flex items-center gap-1 text-[10px] text-red-600 dark:text-red-400">
               <AlertCircle className="h-3 w-3" /> Log in to save
             </span>
           )}
+          {saveStatus === "err" && (
+            <span className="flex items-center gap-1 text-[10px] text-red-600 dark:text-red-400">
+              <AlertCircle className="h-3 w-3" /> Save failed
+            </span>
+          )}
           {insightError && (
             <span className="flex items-center gap-1 text-[10px] text-red-600 dark:text-red-400">
-              <AlertCircle className="h-3 w-3" /> Insight unavailable
+              <AlertCircle className="h-3 w-3" /> Insight unavailable ({insightError})
             </span>
           )}
         </div>

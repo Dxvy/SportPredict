@@ -23,6 +23,12 @@ export async function fetchFixtures(leagueId: string, nextN = 10) {
   return res.json();
 }
 
+/** Normalize a backend fixture id (0/null/undefined mean "unknown"). */
+function toFixtureId(value: unknown): number | null {
+  const id = Number(value);
+  return Number.isFinite(id) && id > 0 ? id : null;
+}
+
 function formatMatchDate(iso: string): string {
   const d = new Date(iso);
   return (
@@ -42,6 +48,8 @@ export async function fetchPredictBatch(leagueId: string, nextN = 10): Promise<M
   const data: any[] = await res.json();
   return data.map((item, i) => ({
     id: item.fixture_id != null ? String(item.fixture_id) : String(i),
+    fixtureId: toFixtureId(item.fixture_id),
+    kickoffAt: item.date || null,
     homeTeam: item.home_team,
     awayTeam: item.away_team,
     homeProb: Math.round(item.home_prob),
@@ -62,6 +70,8 @@ export async function fetchPredictBatch(leagueId: string, nextN = 10): Promise<M
 function mapFixture(item: any, i: number): Match {
   return {
     id: item.fixture_id != null ? String(item.fixture_id) : String(i),
+    fixtureId: toFixtureId(item.fixture_id),
+    kickoffAt: item.date || null,
     homeTeam: item.home_team.name,
     awayTeam: item.away_team.name,
     homeProb: 0,
@@ -144,6 +154,25 @@ type MatchInsightInput = Pick<
   | "isValueBet"
 >;
 
+/** Error carrying a short, user-displayable reason (backend code or HTTP status). */
+export class InsightError extends Error {
+  constructor(public readonly reason: string) {
+    super(`AI insight unavailable (${reason})`);
+  }
+}
+
+async function insightErrorFrom(res: Response): Promise<InsightError> {
+  try {
+    const body = await res.json();
+    if (typeof body?.detail === "string" && /^[a-z_]+$/.test(body.detail)) {
+      return new InsightError(body.detail);
+    }
+  } catch {
+    // Non-JSON body: fall back to the HTTP status below
+  }
+  return new InsightError(`HTTP ${res.status}`);
+}
+
 export async function fetchMatchInsight(match: MatchInsightInput): Promise<{ insight: string }> {
   const res = await fetch(`${BASE}/api/sports/insight`, {
     method: "POST",
@@ -162,7 +191,7 @@ export async function fetchMatchInsight(match: MatchInsightInput): Promise<{ ins
       is_value_bet: match.isValueBet,
     }),
   });
-  if (!res.ok) throw new Error("Failed to fetch AI insight");
+  if (!res.ok) throw await insightErrorFrom(res);
   return res.json();
 }
 
@@ -177,6 +206,6 @@ export async function fetchLotteryInsight(
     headers: { "Content-Type": "application/json", ...(await authHeaders()) },
     body: JSON.stringify({ lottery, numbers, bonus, strategy }),
   });
-  if (!res.ok) throw new Error("Failed to fetch AI insight");
+  if (!res.ok) throw await insightErrorFrom(res);
   return res.json();
 }
