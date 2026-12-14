@@ -1,10 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { Lock, RefreshCw, Sparkles } from "lucide-react";
-import NavUser from "@/components/NavUser";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import SiteHeader from "@/components/SiteHeader";
 import GuestBanner from "@/components/guest/GuestBanner";
 import { LOCKED_MESSAGE, LoginHint } from "@/components/guest/Locked";
 import { Card, CardContent } from "@/components/ui/card";
@@ -145,23 +143,7 @@ export default function CombosPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="flex h-14 items-center justify-between border-b border-border px-4">
-        <div className="flex items-center gap-5">
-          <Link href="/" className="text-lg font-bold tracking-tight text-foreground">
-            SportPredict
-          </Link>
-          <nav className="hidden items-center gap-5 text-sm md:flex">
-            <Link href="/sports" className="text-muted-foreground transition-colors hover:text-foreground">
-              Sports
-            </Link>
-            <span className="font-medium text-foreground">Combinés IA</span>
-          </nav>
-        </div>
-        <div className="flex items-center gap-2">
-          <NavUser />
-          <ThemeToggle />
-        </div>
-      </header>
+      <SiteHeader />
 
       {session === "guest" && <GuestBanner next="/combos" />}
 
