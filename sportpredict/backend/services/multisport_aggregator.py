@@ -18,6 +18,13 @@ which feeds both the fixture list and the locally computed team records /
 Elo ratings — no per-team calls. Standings are a separate call per league,
 fetched lazily with a longer TTL.
 
+Data sources, per league:
+- ESPN (services/espn_api.py) for NBA, NHL, MLB and NFL — free, current
+  season, on by default (ESPN_ENABLED);
+- api-sports for every other league, only when MULTISPORT_ENABLED is true
+  (its free plan refuses the current season).
+A league with neither source is simply not served.
+
 Default TTLs (env-configurable):
   MULTISPORT_FIXTURES_TTL_SECONDS   3 h   season games (fixtures + results)
   MULTISPORT_STANDINGS_TTL_SECONDS 12 h   league tables
@@ -37,6 +44,7 @@ from services import (
     american_football_api,
     baseball_api,
     basketball_api,
+    espn_api,
     handball_api,
     hockey_api,
     rugby_api,
@@ -67,6 +75,9 @@ STANDINGS_TTL_SECONDS = int(os.getenv("MULTISPORT_STANDINGS_TTL_SECONDS", str(12
 # warmed up, hence zero api-sports requests. Set to true once a plan/source
 # that serves the current season is in place.
 ENABLED = os.getenv("MULTISPORT_ENABLED", "false").lower() in ("1", "true", "yes")
+# ESPN's public API serves the current season for free, so the leagues it
+# covers are on by default, whatever MULTISPORT_ENABLED says.
+ESPN_ENABLED = os.getenv("ESPN_ENABLED", "true").lower() not in ("0", "false", "no")
 WARMUP_ON_STARTUP = os.getenv("MULTISPORT_WARMUP_ON_STARTUP", "true").lower() not in ("0", "false", "no")
 
 # How long to wait before retrying after a failed refresh.
@@ -95,20 +106,47 @@ def _clock() -> float:
     return time.monotonic()
 
 
+def source(sport: str, league_id: int) -> str | None:
+    """Where a league's data comes from: "espn", "api_sports", or None (not served)."""
+    if ESPN_ENABLED and espn_api.covers(sport, league_id):
+        return "espn"
+    if ENABLED:
+        return "api_sports"
+    return None
+
+
 def league_ids(sport: str) -> list[int]:
-    """Configured league IDs for a sport (placeholders with id=None excluded; none in stand-by)."""
-    if not ENABLED:
-        return []
-    return [lid for lid, comp in SPORT_SERVICES[sport].COMPETITIONS.items() if comp.id is not None]
+    """Served league IDs for a sport (placeholders with id=None and leagues without a source excluded)."""
+    return [
+        lid for lid, comp in SPORT_SERVICES[sport].COMPETITIONS.items()
+        if comp.id is not None and source(sport, lid) is not None
+    ]
+
+
+def available_sports() -> dict[str, bool]:
+    """Sport -> whether at least one of its leagues is served."""
+    return {sport: bool(league_ids(sport)) for sport in SPORT_SERVICES}
 
 
 def competitions() -> dict[str, list[dict]]:
-    """Static league registry for every multisport sport — no API call."""
+    """Registry of the served leagues for every multisport sport — no API call."""
     return {
         sport: [{"id": c.id, "name": c.name, "country": c.country}
-                for c in svc.COMPETITIONS.values() if c.id is not None]
+                for lid, c in svc.COMPETITIONS.items() if lid in league_ids(sport)]
         for sport, svc in SPORT_SERVICES.items()
     }
+
+
+async def _fetch_games(sport: str, league_id: int) -> list[dict]:
+    if source(sport, league_id) == "espn":
+        return await espn_api.get_season_games(sport, league_id)
+    return await SPORT_SERVICES[sport].get_season_games(league_id)
+
+
+async def _fetch_standings(sport: str, league_id: int) -> list[dict]:
+    if source(sport, league_id) == "espn":
+        return await espn_api.get_standings(sport, league_id)
+    return await SPORT_SERVICES[sport].get_standings(league_id)
 
 
 def _empty_entry() -> dict[str, Any]:
@@ -128,7 +166,7 @@ async def refresh_league_games(sport: str, league_id: int) -> None:
     svc = SPORT_SERVICES[sport]
     entry = _games_cache.setdefault((sport, league_id), _empty_entry())
     try:
-        games = await svc.get_season_games(league_id)
+        games = await _fetch_games(sport, league_id)
     except APISportsBudgetExceeded as exc:
         entry["last_error"] = str(exc)
         entry["next_refresh_at"] = _clock() + _ERROR_BACKOFF_SECONDS
@@ -149,10 +187,9 @@ async def refresh_league_games(sport: str, league_id: int) -> None:
 
 async def refresh_league_standings(sport: str, league_id: int) -> None:
     """Fetch a league table."""
-    svc = SPORT_SERVICES[sport]
     entry = _standings_cache.setdefault((sport, league_id), _empty_entry())
     try:
-        rows = await svc.get_standings(league_id)
+        rows = await _fetch_standings(sport, league_id)
     except Exception as exc:  # noqa: BLE001 — any failure keeps stale data
         if not isinstance(exc, APISportsBudgetExceeded):
             logger.warning("multisport: %s league %s standings failed (serving stale): %s", sport, league_id, exc)
@@ -294,6 +331,7 @@ def cache_status() -> dict[str, Any]:
             "games": len(entry["data"]),
             "updated_at": entry["updated_at"],
             "last_error": entry["last_error"],
+            "source": source(sport, lid),
         }
         for (sport, lid), entry in _games_cache.items()
     }

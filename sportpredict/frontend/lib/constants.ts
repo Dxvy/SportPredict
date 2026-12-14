@@ -1,7 +1,8 @@
 // comingSoon sports are always shown as "bientôt" (tennis is out of scope:
-// no cache, endpoints, or combos). Every other non-football sport is served
-// by api-sports and is available only when the backend's MULTISPORT_ENABLED
-// switch is on — see lib/useSportsAvailability.ts.
+// no cache, endpoints, or combos). Every other non-football sport is
+// available once the backend serves one of its leagues (ESPN for NBA, NHL,
+// MLB, NFL; api-sports behind MULTISPORT_ENABLED for the rest) — see
+// lib/useSportsAvailability.ts.
 export const sportsList = [
   { id: "football", icon: "⚽", label: "Football", apiId: 1 },
   { id: "basketball", icon: "🏀", label: "Basketball", apiId: 2 },

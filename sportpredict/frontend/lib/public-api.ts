@@ -47,7 +47,7 @@ export async function fetchPublicMatches(sport: PublicSport, league?: string | n
   return res.json();
 }
 
-/** Which sports currently serve data (backend MULTISPORT_ENABLED switch). */
+/** Which sports currently serve data (backend ESPN_ENABLED / MULTISPORT_ENABLED). */
 export async function fetchSportsAvailability(): Promise<Record<string, boolean>> {
   const res = await fetch(`${BASE}/api/public/sports`);
   if (!res.ok) throw new Error("Failed to fetch sports availability");
