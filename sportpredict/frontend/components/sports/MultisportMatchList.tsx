@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import ConfidenceFilter, { ConfidenceEmptyState, meetsConfidence } from "@/components/sports/ConfidenceFilter";
 import LeagueChips from "@/components/sports/LeagueChips";
 import { DRAW_SPORTS } from "@/lib/constants";
 import { formatKickoff, formatOdds } from "@/lib/format";
@@ -68,7 +69,16 @@ function PredictionCard({ p }: { p: MultisportPrediction }) {
  * Logged-in view for basketball, hockey, rugby and baseball. Mount with
  * key={sport} so the league filter resets when the sport changes.
  */
-export default function MultisportMatchList({ sport }: { sport: string }) {
+export default function MultisportMatchList({
+  sport,
+  minConfidence,
+  onMinConfidenceChange,
+}: {
+  sport: string;
+  /** Minimum confidence (%) a prediction needs to be shown; 0 = all. */
+  minConfidence: number;
+  onMinConfidenceChange: (min: number) => void;
+}) {
   const [league, setLeague] = useState<string | null>(null);
   // Result tagged with the request it answers; "loading" = no result for the current request yet.
   const [result, setResult] = useState<{ key: string; items: MultisportPrediction[]; error: boolean } | null>(null);
@@ -85,10 +95,17 @@ export default function MultisportMatchList({ sport }: { sport: string }) {
   const loading = result?.key !== requestKey;
   const items = result?.items ?? [];
   const error = result?.error ?? false;
+  const visible = items.filter((p) => meetsConfidence(p.confidence, minConfidence));
 
   return (
     <>
       <LeagueChips sport={sport} active={league} onSelect={setLeague} />
+      <ConfidenceFilter
+        value={minConfidence}
+        onChange={onMinConfidenceChange}
+        shown={loading || error ? undefined : visible.length}
+        total={loading || error ? undefined : items.length}
+      />
       {loading ? (
         <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-40 rounded-xl" />)}
@@ -103,9 +120,11 @@ export default function MultisportMatchList({ sport }: { sport: string }) {
           <span className="text-3xl">📭</span>
           <p className="text-sm">No upcoming matches in the next 7 days.</p>
         </div>
+      ) : visible.length === 0 ? (
+        <ConfidenceEmptyState min={minConfidence} onReset={() => onMinConfidenceChange(0)} />
       ) : (
         <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
-          {items.map((p) => <PredictionCard key={`${p.sport}-${p.fixture_id}`} p={p} />)}
+          {visible.map((p) => <PredictionCard key={`${p.sport}-${p.fixture_id}`} p={p} />)}
         </div>
       )}
     </>
