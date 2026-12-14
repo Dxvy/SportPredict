@@ -471,54 +471,48 @@ async def get_standings(league_id: str, season: int | None = None) -> list[dict]
     ]
 
 
-async def get_match_result(
-    competition_code: str,
-    home_team: str,
-    away_team: str,
-    match_date: str,
-) -> Literal["HOME", "DRAW", "AWAY"] | None:
+def _goals(node: Any) -> tuple[int | None, int | None]:
+    """Read (home, away) goals from a score node, accepting both key styles."""
+    if not isinstance(node, dict):
+        return None, None
+    # v4 uses home/away; some documentation samples still show homeTeam/awayTeam
+    home = node.get("home", node.get("homeTeam"))
+    away = node.get("away", node.get("awayTeam"))
+    return home, away
+
+
+def outcome_from_match(match: dict) -> Literal["HOME", "DRAW", "AWAY"] | None:
     """
-    Look up the result of a finished match by team name on a given date.
+    Derive the 1X2 outcome of a football-data.org v4 match object.
 
-    ``match_date`` is the ISO date(time) string stored on the prediction
-    (only the first 10 chars — YYYY-MM-DD — are used to scope the lookup).
-    Team names are matched case-insensitively by substring, the same approach
-    ``find_match_odds`` uses in odds_api.py, since team names can differ
-    slightly between data sources.
-
-    Returns ``None`` if no finished match is found yet (the fixture hasn't
-    been played, or the league/date doesn't match).
+    1X2 bets are settled on the 90-minute score. For matches that went to
+    extra time or penalties, v4 puts the 90-minute score in ``regularTime``
+    while ``fullTime`` also includes extra-time (and shootout) goals, so
+    ``regularTime`` is preferred whenever present. Returns ``None`` when the
+    match is not finished or the score is incomplete.
     """
-    date_only = match_date[:10]
-    logger.info(
-        "Looking up result — competition=%s date=%s %s vs %s",
-        competition_code, date_only, home_team, away_team,
-    )
-    body = await _get(
-        f"/competitions/{competition_code}/matches",
-        params={"status": "FINISHED", "dateFrom": date_only, "dateTo": date_only},
-    )
-    matches = body.get("matches", [])
+    if match.get("status") != "FINISHED":
+        return None
+    score = match.get("score") or {}
+    home, away = _goals(score.get("regularTime"))
+    if home is None or away is None:
+        home, away = _goals(score.get("fullTime"))
+    if home is None or away is None:
+        return None
+    if home > away:
+        return "HOME"
+    if away > home:
+        return "AWAY"
+    return "DRAW"
 
-    home_lower = home_team.lower()
-    away_lower = away_team.lower()
 
-    for m in matches:
-        m_home = m.get("homeTeam", {}).get("name", "").lower()
-        m_away = m.get("awayTeam", {}).get("name", "").lower()
-
-        if (home_lower in m_home or m_home in home_lower) and \
-           (away_lower in m_away or m_away in away_lower):
-            winner = m.get("score", {}).get("winner")
-            if winner == "HOME_TEAM":
-                return "HOME"
-            if winner == "AWAY_TEAM":
-                return "AWAY"
-            if winner == "DRAW":
-                return "DRAW"
-            return None
-
-    return None
+async def get_match_outcome(fixture_id: int) -> Literal["HOME", "DRAW", "AWAY"] | None:
+    """Return the 90-minute outcome of a finished match, or None if not final."""
+    logger.info("Looking up result — fixture=%d", fixture_id)
+    body = await _get(f"/matches/{fixture_id}")
+    # v4 returns the match object at the top level; tolerate a {"match": ...} wrapper
+    match = body.get("match", body) if isinstance(body, dict) else {}
+    return outcome_from_match(match)
 
 
 async def get_team_recent_form(team_id: int, last: int = 5) -> list[dict]:
