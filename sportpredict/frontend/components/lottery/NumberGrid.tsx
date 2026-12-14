@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 // Map column count → Tailwind grid class.
 // Listed explicitly so Tailwind's scanner can detect and include them.
 const COLS_CLASS: Record<number, string> = {
+  5:  "grid-cols-5",
   6:  "grid-cols-6",
   7:  "grid-cols-7",
   10: "grid-cols-10",
