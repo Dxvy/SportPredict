@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import {
   LineChart,
   Line,
@@ -25,8 +24,7 @@ import { format, parseISO } from "date-fns";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ThemeToggle } from "@/components/ThemeToggle";
-import NavUser from "@/components/NavUser";
+import SiteHeader from "@/components/SiteHeader";
 import RequireSession from "@/components/RequireSession";
 import { supabase } from "@/lib/supabase";
 import { leaguesByCountry } from "@/lib/constants";
@@ -418,38 +416,7 @@ function DashboardContent() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      {/* ── Navbar ── */}
-      <header className="sticky top-0 z-30 border-b border-border bg-background">
-        <div className="flex h-14 items-center justify-between px-4 md:px-6">
-          <Link
-            href="/"
-            className="text-lg font-bold tracking-tight text-foreground"
-          >
-            SportPredict
-          </Link>
-          <nav className="hidden items-center gap-6 text-sm md:flex">
-            <Link
-              href="/sports"
-              className="text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Sports
-            </Link>
-            <Link
-              href="/lottery"
-              className="text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Lottery
-            </Link>
-            <Link href="/dashboard" className="font-medium text-foreground">
-              Dashboard
-            </Link>
-          </nav>
-          <div className="flex items-center gap-2">
-            <NavUser />
-            <ThemeToggle />
-          </div>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-6">
         {/* ── Page header ── */}

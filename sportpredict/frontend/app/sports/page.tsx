@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { Lock, Menu } from "lucide-react";
+import { Menu } from "lucide-react";
 import { sportsList } from "@/lib/constants";
 import LeagueSidebar from "@/components/sports/LeagueSidebar";
 import MatchList from "@/components/sports/MatchList";
@@ -11,8 +10,7 @@ import GuestBanner from "@/components/guest/GuestBanner";
 import GuestMatchList from "@/components/guest/GuestMatchList";
 import { useSessionStatus } from "@/lib/useSessionStatus";
 import { useSportsAvailability } from "@/lib/useSportsAvailability";
-import { ThemeToggle } from "@/components/ThemeToggle";
-import NavUser from "@/components/NavUser";
+import SiteHeader from "@/components/SiteHeader";
 import { cn } from "@/lib/utils";
 
 export default function SportsPage() {
@@ -27,61 +25,22 @@ export default function SportsPage() {
   return (
     <div className="flex h-[calc(100dvh-var(--legal-bar-h,3rem))] flex-col overflow-hidden bg-background">
       {/* ── Fixed top shell ── */}
-      <header className="z-30 shrink-0 border-b border-border bg-background">
-        {/* Navbar */}
-        <div className="flex h-14 items-center justify-between px-4">
-          <div className="flex items-center gap-3">
-            {/* Hamburger — mobile only */}
-            <button
-              className={cn(
-                "flex h-9 w-9 items-center justify-center rounded-lg hover:bg-muted lg:hidden",
-                activeSport !== "football" && "invisible",
-              )}
-              onClick={() => setSidebarOpen(true)}
-              aria-label="Open menu"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <Link href="/" className="text-lg font-bold text-foreground tracking-tight">
-              SportPredict
-            </Link>
-          </div>
-
-          {/* Desktop nav links */}
-          <nav className="hidden items-center gap-6 text-sm md:flex">
-            <Link
-              href="/sports"
-              className="font-medium text-foreground"
-            >
-              Sports
-            </Link>
-            <Link
-              href="/combos"
-              className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Combinés IA
-              {isGuest && <Lock className="h-3 w-3" aria-label="Verrouillé" />}
-            </Link>
-            <Link
-              href="/lottery"
-              className="text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Lottery
-            </Link>
-            <Link
-              href="/dashboard"
-              className="text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Dashboard
-            </Link>
-          </nav>
-
-          <div className="flex items-center gap-2">
-            <NavUser />
-            <ThemeToggle />
-          </div>
-        </div>
-
+      <SiteHeader
+        sticky={false}
+        leading={
+          /* Hamburger — mobile only */
+          <button
+            className={cn(
+              "flex h-9 w-9 items-center justify-center rounded-lg hover:bg-muted lg:hidden",
+              activeSport !== "football" && "invisible",
+            )}
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open menu"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+        }
+      >
         {/* Sport icon bar — horizontally scrollable on mobile */}
         <div
           className="flex gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -95,7 +54,7 @@ export default function SportsPage() {
               className={cn(
                 "flex shrink-0 flex-col items-center rounded-xl px-4 py-2 transition-colors",
                 activeSport === sport.id
-                  ? "bg-blue-600 text-white"
+                  ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground",
                 "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent",
               )}
@@ -108,7 +67,7 @@ export default function SportsPage() {
             </button>
           ))}
         </div>
-      </header>
+      </SiteHeader>
 
       {isGuest && <GuestBanner />}
 
