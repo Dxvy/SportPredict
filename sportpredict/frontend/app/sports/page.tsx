@@ -19,6 +19,8 @@ export default function SportsPage() {
   const [activeSport, setActiveSport] = useState("football");
   const [activeLeague, setActiveLeague] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Minimum prediction confidence (%), kept across sport/league switches.
+  const [minConfidence, setMinConfidence] = useState(0);
   // Guests (no session) get fixtures + odds only, from /api/public.
   const session = useSessionStatus();
   const isGuest = session === "guest";
@@ -142,9 +144,19 @@ export default function SportsPage() {
           {session === "loading" ? null : isGuest ? (
             <GuestMatchList key={activeSport} sport={activeSport} leagueId={activeLeague} />
           ) : activeSport === "football" ? (
-            <MatchList sport={activeSport} leagueId={activeLeague} />
+            <MatchList
+              sport={activeSport}
+              leagueId={activeLeague}
+              minConfidence={minConfidence}
+              onMinConfidenceChange={setMinConfidence}
+            />
           ) : (
-            <MultisportMatchList key={activeSport} sport={activeSport} />
+            <MultisportMatchList
+              key={activeSport}
+              sport={activeSport}
+              minConfidence={minConfidence}
+              onMinConfidenceChange={setMinConfidence}
+            />
           )}
         </main>
       </div>

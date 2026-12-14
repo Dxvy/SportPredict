@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import MatchCard from "@/components/sports/MatchCard";
+import ConfidenceFilter, { ConfidenceEmptyState, meetsConfidence } from "@/components/sports/ConfidenceFilter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchAllFixtures, fetchUpcomingFixtures } from "@/lib/api";
 import { fetchPredictionsByFixtureIds } from "@/lib/supabase";
@@ -42,6 +43,9 @@ async function withPredictions(fixtures: Match[]): Promise<Match[]> {
 interface MatchListProps {
   sport: string;
   leagueId: string | null;
+  /** Minimum confidence (%) a prediction needs to be shown; 0 = all. */
+  minConfidence: number;
+  onMinConfidenceChange: (min: number) => void;
 }
 
 function MatchCardSkeleton() {
@@ -72,7 +76,7 @@ function MatchCardSkeleton() {
   );
 }
 
-export default function MatchList({ sport, leagueId }: MatchListProps) {
+export default function MatchList({ sport, leagueId, minConfidence, onMinConfidenceChange }: MatchListProps) {
   const [matches, setMatches] = useState<Match[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -119,27 +123,34 @@ export default function MatchList({ sport, leagueId }: MatchListProps) {
     );
   }
 
+  const visible = matches.filter((m) => meetsConfidence(m.confidence, minConfidence));
+  const filter = (
+    <ConfidenceFilter
+      value={minConfidence}
+      onChange={onMinConfidenceChange}
+      shown={loading || error ? undefined : visible.length}
+      total={loading || error ? undefined : matches.length}
+    />
+  );
+
+  let content: ReactNode;
   if (loading) {
-    return (
+    content = (
       <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
         {Array.from({ length: 6 }).map((_, i) => (
           <MatchCardSkeleton key={i} />
         ))}
       </div>
     );
-  }
-
-  if (error) {
-    return (
+  } else if (error) {
+    content = (
       <div className="flex h-64 flex-col items-center justify-center gap-2 text-muted-foreground">
         <span className="text-3xl">⚠️</span>
         <p className="text-sm">Couldn&apos;t load matches. Please try again later.</p>
       </div>
     );
-  }
-
-  if (matches.length === 0) {
-    return (
+  } else if (matches.length === 0) {
+    content = (
       <div className="flex h-64 flex-col items-center justify-center gap-2 text-muted-foreground">
         <span className="text-3xl">📭</span>
         <p className="text-sm">
@@ -147,13 +158,22 @@ export default function MatchList({ sport, leagueId }: MatchListProps) {
         </p>
       </div>
     );
+  } else if (visible.length === 0) {
+    content = <ConfidenceEmptyState min={minConfidence} onReset={() => onMinConfidenceChange(0)} />;
+  } else {
+    content = (
+      <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
+        {visible.map((match) => (
+          <MatchCard key={match.id} {...match} />
+        ))}
+      </div>
+    );
   }
 
   return (
-    <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
-      {matches.map((match) => (
-        <MatchCard key={match.id} {...match} />
-      ))}
-    </div>
+    <>
+      {filter}
+      {content}
+    </>
   );
 }
