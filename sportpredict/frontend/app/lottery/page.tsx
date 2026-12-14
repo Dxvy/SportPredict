@@ -329,6 +329,10 @@ function LotteryContent() {
                 lotteryLabel={config.label}
               />
 
+              {config.note && (
+                <p className="text-xs text-muted-foreground">{config.note}</p>
+              )}
+
               {/* Save / AI Insight buttons */}
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button

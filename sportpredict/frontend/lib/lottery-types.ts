@@ -1,4 +1,4 @@
-export type LotteryId = "loto" | "euromillions" | "keno" | "pmu";
+export type LotteryId = "loto" | "euromillions" | "keno" | "pmu" | "crescendo";
 export type Strategy  = "balanced" | "hot" | "cold" | "random";
 
 export interface LotteryConfig {
@@ -10,6 +10,7 @@ export interface LotteryConfig {
   bonusMax:   number | null;
   bonusCount: number;   // 0, 1, or 2
   cols:       number;   // grid columns
+  note?:      string;   // optional rule reminder shown under the generated grid
 }
 
 export interface HotColdData {
@@ -78,6 +79,17 @@ export const LOTTERY_CONFIGS: LotteryConfig[] = [
     bonusMax:   null,
     bonusCount: 0,
     cols:       6,
+  },
+  {
+    id:         "crescendo",
+    label:      "Crescendo FDJ",
+    emoji:      "🎵",
+    max:        25,
+    count:      10,
+    bonusMax:   null,
+    bonusCount: 0,
+    cols:       5,
+    note:       "The letter (S, A, M, E, D or I) is assigned at random by FDJ when the ticket is validated.",
   },
 ];
 

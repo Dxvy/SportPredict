@@ -6,6 +6,8 @@ Supported lottery types:
   euromillions — EuroMillions: 5 from 1-50 + 2 stars (1-12)
   keno         — FDJ Keno: 20 from 1-70
   pmu          — PMU Quinté+: 5 picks from 1-18
+  crescendo    — FDJ Crescendo: 10 from 1-25 (the letter S/A/M/E/D/I is
+                 assigned by FDJ at random, so it is not generated here)
 
 Hot/cold statistics are derived from pre-generated mock history (fixed seed so
 the hot/cold numbers are consistent across server restarts).  Replace
@@ -66,6 +68,15 @@ LOTTERY_CONFIGS: dict[str, dict] = {
         "max":         18,      # typical Quinté+ field size
         "count":       5,
         "bonus_max":   None,
+        "bonus_count": 0,
+    },
+    # Kept last: the mock history RNG is shared, so appending here leaves the
+    # hot/cold numbers of the lotteries above unchanged.
+    "crescendo": {
+        "label":       "Crescendo FDJ",
+        "max":         25,      # numbers 1-25
+        "count":       10,      # player picks 10 numbers
+        "bonus_max":   None,    # letter is assigned by FDJ, not chosen
         "bonus_count": 0,
     },
 }
