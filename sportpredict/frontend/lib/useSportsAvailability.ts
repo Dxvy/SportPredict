@@ -17,7 +17,7 @@ function loadAvailability(): Promise<Record<string, boolean>> {
 
 /**
  * Which sports are selectable. Tennis (comingSoon in sportsList) never is;
- * the api-sports sports follow the backend's MULTISPORT_ENABLED switch
+ * other sports follow the backend's data sources (ESPN_ENABLED / MULTISPORT_ENABLED)
  * (GET /api/public/sports), so enabling them needs no frontend redeploy.
  * Until the answer arrives, only football is available.
  */

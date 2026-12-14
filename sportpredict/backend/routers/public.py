@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict
 from routers.sports import list_leagues as football_leagues
 from services.fixtures_aggregator import get_cached_fixtures
 import services.multisport_aggregator as multisport
-from services.multisport_aggregator import DRAW_SPORTS, SPORT_SERVICES, competitions, upcoming_fixtures
+from services.multisport_aggregator import DRAW_SPORTS, competitions, upcoming_fixtures
 from services.odds_cache import best_prices, football_sport_key, multisport_sport_key, read_odds
 
 router = APIRouter()
@@ -98,10 +98,11 @@ def _oldest(entries: dict[str, dict]) -> str | None:
 @router.get("/sports", response_model=dict[str, bool], summary="Which sports currently serve data")
 async def sports() -> dict[str, bool]:
     """
-    Lets the frontend show api-sports sports as available or "bientôt" from
-    the backend's MULTISPORT_ENABLED switch, without a frontend redeploy.
+    Lets the frontend show a sport as available or "bientôt" from the
+    backend's data sources (ESPN_ENABLED / MULTISPORT_ENABLED), without a
+    frontend redeploy: a sport is available once one of its leagues is served.
     """
-    return {"football": True, **{sport: multisport.ENABLED for sport in SPORT_SERVICES}}
+    return {"football": True, **multisport.available_sports()}
 
 
 @router.get("/leagues", response_model=dict[str, list[PublicLeague]], summary="Leagues per sport")

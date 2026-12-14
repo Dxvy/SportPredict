@@ -59,8 +59,9 @@ async def lifespan(app: FastAPI):
     scheduler.add_job(precompute_predictions, "interval", minutes=30, id="precompute_predictions", **_JOB_DEFAULTS)
     scheduler.start()
     asyncio.create_task(_startup_fixtures_then_predictions())
-    # One api-sports call per configured league, then on-demand refresh only
-    # (stale-while-revalidate) — no recurring job, to protect the daily quota.
+    # Fill each served league once (ESPN: day-by-day season read; api-sports:
+    # one call per league), then on-demand refresh only (stale-while-revalidate)
+    # — no recurring job, to protect upstream quotas.
     asyncio.create_task(warm_multisport_caches())
     yield
     scheduler.shutdown()

@@ -98,10 +98,14 @@ Pour cloner le projet et le lancer en local sans tout configurer :
 
 Une fois un budget atteint, l'API sert le dernier cache disponible au lieu d'appeler la source.
 
-**Sports api-sports** (basketball, hockey, rugby, baseball, NFL, volleyball, handball) : désactivés tant que
-`MULTISPORT_ENABLED=false` (valeur par défaut), car le plan gratuit api-sports refuse la saison en cours.
-Le frontend lit `GET /api/public/sports` : passer la variable à `true` sur Railway les active sans
-redéployer le frontend. `python -m scripts.check_api_sports_seasons` (dans `sportpredict/backend`) vérifie
+**Sports hors football** : NBA, NHL, MLB et NFL viennent de l'API publique ESPN (gratuite, sans clé,
+saison en cours), actives par défaut (`ESPN_ENABLED=true`). La saison est lue jour par jour (ESPN refuse
+les plages de dates) ; les jours terminés restent en mémoire, donc après le premier remplissage un
+rafraîchissement ne relit qu'une vingtaine de jours par ligue. Les autres ligues (Euroleague, LNB, rugby,
+volley, handball) dépendent d'api-sports et restent désactivées tant que `MULTISPORT_ENABLED=false`
+(valeur par défaut), car le plan gratuit api-sports refuse la saison en cours.
+Le frontend lit `GET /api/public/sports` (un sport est disponible dès qu'une de ses ligues est servie) :
+changer ces variables sur Railway suffit, sans redéployer le frontend. `python -m scripts.check_api_sports_seasons` (dans `sportpredict/backend`) vérifie
 l'accès à la saison en cours, ligue par ligue (1 requête par ligue).
 `GET /api/multisport/status` (connecté) affiche la fraîcheur des caches et la consommation.
 
