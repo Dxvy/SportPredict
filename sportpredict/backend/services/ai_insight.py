@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import Literal
 
+import anthropic
 from anthropic import AsyncAnthropic
 from dotenv import load_dotenv
 from pydantic import BaseModel
@@ -16,23 +18,56 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
-_MODEL = "claude-haiku-4-5-20251001"
+# Strip stray whitespace/newlines that often sneak in when pasting the key
+# into a hosting dashboard — they make every request fail authentication.
+_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
+_MODEL = os.getenv("ANTHROPIC_MODEL", "").strip() or "claude-haiku-4-5-20251001"
 
 _client = AsyncAnthropic(api_key=_API_KEY) if _API_KEY else None
 
+InsightErrorCode = Literal[
+    "not_configured", "auth", "billing", "model_not_found", "rate_limit", "upstream",
+]
+
 
 class AIInsightError(Exception):
-    """Raised when an AI insight cannot be generated."""
+    """
+    Raised when an AI insight cannot be generated.
+
+    ``code`` is a stable, non-sensitive identifier that is safe to return to
+    the client; the full upstream message is only written to the server logs.
+    """
+
+    def __init__(self, code: InsightErrorCode, message: str = ""):
+        self.code = code
+        super().__init__(message or code)
 
 
 class InsightResponse(BaseModel):
     insight: str
 
 
+def _classify(exc: Exception) -> InsightErrorCode:
+    """Map an Anthropic SDK exception to a stable error code."""
+    if isinstance(exc, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
+        return "auth"
+    if isinstance(exc, anthropic.NotFoundError):
+        return "model_not_found"
+    if isinstance(exc, anthropic.RateLimitError):
+        return "rate_limit"
+    if isinstance(exc, anthropic.APIStatusError):
+        message = str(getattr(exc, "message", "") or exc).lower()
+        # Billing problems come back either as a 402 billing_error or as a 400
+        # whose message mentions the credit balance.
+        if exc.status_code == 402 or exc.type == "billing_error" or "credit balance" in message:
+            return "billing"
+    return "upstream"
+
+
 async def _complete(prompt: str, max_tokens: int) -> str:
     if _client is None:
-        raise AIInsightError("ANTHROPIC_API_KEY is not configured")
+        logger.error("AI insight requested but ANTHROPIC_API_KEY is not configured")
+        raise AIInsightError("not_configured", "ANTHROPIC_API_KEY is not configured")
 
     try:
         response = await _client.messages.create(
@@ -40,11 +75,26 @@ async def _complete(prompt: str, max_tokens: int) -> str:
             max_tokens=max_tokens,
             messages=[{"role": "user", "content": prompt}],
         )
-    except Exception as exc:  # anthropic.APIError and subclasses
-        logger.warning("Anthropic API error: %s", exc)
-        raise AIInsightError(str(exc)) from exc
+    except anthropic.APIError as exc:
+        code = _classify(exc)
+        # The SDK message never contains the API key, so it is safe to log.
+        logger.error(
+            "Anthropic API error (code=%s, model=%s, status=%s, request_id=%s): %s",
+            code, _MODEL, getattr(exc, "status_code", None),
+            getattr(exc, "request_id", None), exc,
+        )
+        raise AIInsightError(code, str(exc)) from exc
 
-    return response.content[0].text.strip()
+    text = "".join(
+        block.text for block in response.content if getattr(block, "type", None) == "text"
+    ).strip()
+    if not text:
+        logger.error(
+            "Anthropic response had no text (model=%s, stop_reason=%s)",
+            _MODEL, getattr(response, "stop_reason", None),
+        )
+        raise AIInsightError("upstream", "Empty response from model")
+    return text
 
 
 async def generate_match_insight(

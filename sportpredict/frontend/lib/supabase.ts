@@ -7,6 +7,12 @@ export const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "placeholder-anon-key",
 );
 
+export class NotLoggedInError extends Error {
+  constructor() {
+    super("You must be logged in to save a prediction");
+  }
+}
+
 export async function savePrediction(data: {
   homeTeam: string;
   awayTeam: string;
@@ -15,11 +21,19 @@ export async function savePrediction(data: {
   confidence: number;
   isValueBet: boolean;
   matchDate: string;
+  fixtureId: number;
+  kickoffAt: string | null;
+  leagueId: string;
 }) {
   const { data: user } = await supabase.auth.getUser();
-  if (!user.user) return;
+  if (!user.user) return { error: new NotLoggedInError() };
+  const { fixtureId, kickoffAt, leagueId, ...rest } = data;
   return supabase.from("prediction_history").insert({
-    ...data,
+    ...rest,
+    // Used by the backend to resolve the prediction once the match is over
+    fixture_id: fixtureId,
+    kickoff_at: kickoffAt,
+    league_id: leagueId,
     user_id: user.user.id,
   });
 }

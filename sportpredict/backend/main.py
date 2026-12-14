@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI
@@ -47,7 +48,13 @@ async def _startup_fixtures_then_predictions() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    scheduler.add_job(resolve_pending_predictions, "interval", hours=3, id="resolve_predictions", **_JOB_DEFAULTS)
+    # First pass shortly after boot (once fixtures are warming up), then every
+    # 3 hours. Without next_run_time, each redeploy reset the 3-hour countdown,
+    # so frequent deploys meant predictions were never resolved.
+    scheduler.add_job(
+        resolve_pending_predictions, "interval", hours=3, id="resolve_predictions",
+        next_run_time=datetime.now(timezone.utc) + timedelta(minutes=2), **_JOB_DEFAULTS,
+    )
     scheduler.add_job(refresh_all_fixtures, "interval", minutes=10, id="refresh_all_fixtures", **_JOB_DEFAULTS)
     scheduler.add_job(precompute_predictions, "interval", minutes=30, id="precompute_predictions", **_JOB_DEFAULTS)
     scheduler.start()

@@ -3,8 +3,12 @@ XGBoost training script for match outcome prediction.
 
 Usage
 -----
-    # Train from a CSV file
-    python ml/train.py --data ml/data/historical_matches.csv
+    # Train from a CSV file (built by `python -m ml.build_training_data`)
+    python -m ml.train --data ml/data/historical_matches.csv --out ml/models/xgb_model_candidate.pkl
+
+    # Also score the current production model on the same test set
+    python -m ml.train --data ml/data/historical_matches.csv \
+        --out ml/models/xgb_model_candidate.pkl --compare ml/models/xgb_model.pkl
 
     # Override model output path
     python ml/train.py --data ml/data/historical_matches.csv --out ml/models/xgb_v2.pkl
@@ -20,6 +24,11 @@ One row per match.  Required columns (see FEATURE_COLS in ml/features.py):
     home_conceded_avg, away_conceded_avg, home_win_rate, away_win_rate,
     h2h_home_wins, h2h_goals_avg, form_diff, goals_diff, conceded_diff,
     result   ← integer: 0 = Home win, 1 = Draw, 2 = Away win
+
+Optional ``date`` (YYYY-MM-DD) and ``season`` (e.g. "2526") columns enable a
+chronological split: the test set is every season from --test-from-season on,
+and cross-validation uses TimeSeriesSplit on date-sorted training rows. Without
+them, the script falls back to a random stratified split.
 
 Where to get historical data
 -----------------------------
@@ -45,7 +54,12 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, log_loss
-from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
+from sklearn.model_selection import (
+    StratifiedKFold,
+    TimeSeriesSplit,
+    cross_val_score,
+    train_test_split,
+)
 
 from ml.features import FEATURE_COLS
 
@@ -92,10 +106,10 @@ ALGO_MAP = {"xgb": _build_xgboost, "lgbm": _build_lightgbm}
 # Training pipeline
 # ---------------------------------------------------------------------------
 
-def load_and_validate(data_path: str) -> tuple[pd.DataFrame, pd.Series]:
+def load_and_validate(data_path: str) -> pd.DataFrame:
     """
     Load the CSV and validate that all required columns are present.
-    Returns (X, y) as DataFrame and Series.
+    Returns the cleaned DataFrame (features, target and any metadata columns).
     """
     logger.info("Loading data from %s", data_path)
     df = pd.read_csv(data_path)
@@ -116,9 +130,50 @@ def load_and_validate(data_path: str) -> tuple[pd.DataFrame, pd.Series]:
     logger.info("Dataset: %d rows, class distribution: %s",
                 len(df), df["result"].value_counts().to_dict())
 
-    X = df[FEATURE_COLS]
-    y = df["result"].astype(int)
-    return X, y
+    df["result"] = df["result"].astype(int)
+    return df
+
+
+def split_data(
+    df: pd.DataFrame, test_size: float, test_from_season: str,
+) -> tuple[pd.DataFrame, pd.DataFrame, bool]:
+    """
+    Split into (train, test). Chronological when ``date``/``season`` exist:
+    test = seasons >= test_from_season, train = everything before, both sorted
+    by date. Returns a flag telling whether the split is chronological.
+    """
+    if {"date", "season"}.issubset(df.columns):
+        df = df.copy()
+        df["season"] = df["season"].astype(str).str.zfill(4)
+        df = df.sort_values("date", kind="stable").reset_index(drop=True)
+        is_test = df["season"] >= test_from_season
+        train_df, test_df = df[~is_test], df[is_test]
+        if len(train_df) and len(test_df):
+            logger.info(
+                "Chronological split — test seasons: %s",
+                sorted(test_df["season"].unique()),
+            )
+            return train_df, test_df, True
+        logger.warning(
+            "No rows on one side of season %s — falling back to a random split",
+            test_from_season,
+        )
+
+    logger.warning("No date/season columns — using a random stratified split")
+    train_df, test_df = train_test_split(
+        df, test_size=test_size, stratify=df["result"], random_state=42,
+    )
+    return train_df, test_df, False
+
+
+def evaluate_home_baseline(y_test: pd.Series) -> dict:
+    """Reference score of always predicting a home win (class 0)."""
+    acc = accuracy_score(y_test, np.zeros(len(y_test), dtype=int))
+    # Log-loss of the home/draw/away base rates seen in the test set itself
+    rates = np.bincount(y_test, minlength=3) / len(y_test)
+    ll = log_loss(y_test, np.tile(rates, (len(y_test), 1)), labels=[0, 1, 2])
+    logger.info("Baseline 'always HOME' accuracy: %.3f  |  base-rate log-loss: %.4f", acc, ll)
+    return {"accuracy": round(acc, 4), "log_loss": round(ll, 4)}
 
 
 def evaluate(model, X_test: pd.DataFrame, y_test: pd.Series) -> dict:
@@ -129,7 +184,7 @@ def evaluate(model, X_test: pd.DataFrame, y_test: pd.Series) -> dict:
     y_pred  = model.predict(X_test)
     y_proba = model.predict_proba(X_test)
     acc     = accuracy_score(y_test, y_pred)
-    ll      = log_loss(y_test, y_proba)
+    ll      = log_loss(y_test, y_proba, labels=[0, 1, 2])
     logger.info("Test accuracy: %.3f  |  Log-loss: %.4f", acc, ll)
     return {"accuracy": round(acc, 4), "log_loss": round(ll, 4)}
 
@@ -158,31 +213,26 @@ def train(
     algo: str = "xgb",
     test_size: float = 0.15,
     cv_folds: int = 5,
-) -> None:
+    test_from_season: str = "2526",
+    compare_path: str | None = None,
+) -> dict:
     """
     Full training pipeline:
       1. Load + validate data
-      2. Stratified train/test split
-      3. Fit model
-      4. Cross-validation on training set (optional sanity check)
-      5. Evaluate on held-out test set
+      2. Chronological train/test split (random stratified as a fallback)
+      3. Cross-validation on the training set (TimeSeriesSplit when chronological)
+      4. Fit model
+      5. Evaluate on the held-out test set, next to the "always HOME" baseline
+         and, optionally, an existing model (``compare_path``)
       6. Log feature importances
       7. Save model to disk
 
-    Parameters
-    ----------
-    data_path  : path to the CSV file
-    out_path   : where to save the trained model (.pkl)
-    algo       : "xgb" (XGBoost) or "lgbm" (LightGBM)
-    test_size  : fraction of data held out for final evaluation
-    cv_folds   : number of folds for cross-validation on training set
+    Returns the metrics dict.
     """
-    X, y = load_and_validate(data_path)
-
-    # Stratified split preserves class balance in both sets
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=test_size, stratify=y, random_state=42
-    )
+    df = load_and_validate(data_path)
+    train_df, test_df, chronological = split_data(df, test_size, test_from_season)
+    X_train, y_train = train_df[FEATURE_COLS], train_df["result"]
+    X_test, y_test = test_df[FEATURE_COLS], test_df["result"]
     logger.info("Train: %d rows  |  Test: %d rows", len(X_train), len(X_test))
 
     builder = ALGO_MAP.get(algo)
@@ -192,9 +242,13 @@ def train(
 
     model = builder()
 
-    # Cross-validation on training set — a quick sanity check before full fit
+    # Cross-validation on training set — a quick sanity check before full fit.
+    # TimeSeriesSplit always validates on matches played after the training folds.
     logger.info("Running %d-fold CV on training set…", cv_folds)
-    cv = StratifiedKFold(n_splits=cv_folds, shuffle=True, random_state=42)
+    if chronological:
+        cv = TimeSeriesSplit(n_splits=cv_folds)
+    else:
+        cv = StratifiedKFold(n_splits=cv_folds, shuffle=True, random_state=42)
     cv_scores = cross_val_score(model, X_train, y_train, cv=cv, scoring="accuracy")
     logger.info("CV accuracy: %.3f ± %.3f", cv_scores.mean(), cv_scores.std())
 
@@ -202,11 +256,20 @@ def train(
     logger.info("Fitting final model on full training set…")
     model.fit(X_train, y_train)
 
-    metrics = evaluate(model, X_test, y_test)
+    metrics = {
+        "candidate": evaluate(model, X_test, y_test),
+        "baseline_home": evaluate_home_baseline(y_test),
+        "chronological_split": chronological,
+        "test_rows": len(X_test),
+    }
+    if compare_path:
+        logger.info("Scoring existing model %s on the same test set…", compare_path)
+        metrics["existing"] = evaluate(joblib.load(compare_path), X_test, y_test)
+
     print_feature_importance(model, algo)
 
     # Persist model to disk
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     joblib.dump(model, out_path)
     logger.info("Model saved to %s  |  metrics: %s", out_path, metrics)
 
@@ -214,6 +277,7 @@ def train(
         "\nDone!  To hot-reload without restarting the server:\n"
         "  POST http://localhost:8000/api/sports/reload-model"
     )
+    return metrics
 
 
 # ---------------------------------------------------------------------------
@@ -236,11 +300,19 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--test-size", type=float, default=0.15,
-        help="Fraction of data held out for evaluation (default: 0.15)",
+        help="Fraction held out when falling back to a random split (default: 0.15)",
     )
     parser.add_argument(
         "--cv-folds", type=int, default=5,
         help="Number of cross-validation folds (default: 5)",
+    )
+    parser.add_argument(
+        "--test-from-season", default="2526",
+        help="First season (football-data.co.uk code) held out for testing. Default: 2526",
+    )
+    parser.add_argument(
+        "--compare", default=None,
+        help="Path of an existing model to score on the same test set",
     )
     return parser.parse_args()
 
@@ -253,4 +325,6 @@ if __name__ == "__main__":
         algo=args.algo,
         test_size=args.test_size,
         cv_folds=args.cv_folds,
+        test_from_season=args.test_from_season,
+        compare_path=args.compare,
     )

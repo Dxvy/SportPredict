@@ -2,6 +2,12 @@
 Resolves pending predictions in ``prediction_history`` against finished
 matches, then notifies users of the outcome via Web Push.
 
+Each prediction is resolved by its football-data.org match id (``fixture_id``)
+and its ISO kickoff time (``kickoff_at``), both saved by the frontend since the
+20261130120000 migration. The display-only ``matchDate`` text column and the
+league name are no longer used: the former has no year and cannot be compared
+to a timestamp, the latter did not always match football-data.org's naming.
+
 Runs periodically via the AsyncIOScheduler set up in main.py, and can also be
 triggered manually via POST /api/notifications/resolve-predictions.
 """
@@ -10,88 +16,112 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 
-from services.football_api import APIFootballError, get_match_result
+import httpx
+
+from services.football_api import APIFootballError, get_match_outcome
 from services.push import send_push_notification
 from services.supabase_admin import get_admin_client
 
 logger = logging.getLogger(__name__)
 
-# Maps the league names stored in prediction_history.league to football-data.org
-# competition codes. Only the leagues available on the free tier are listed —
-# others (Ligue 2, La Liga 2, 2. Bundesliga, Serie B, Europa League) are skipped.
-LEAGUE_NAME_TO_FD_CODE: dict[str, str] = {
-    # Domestic leagues
-    "Ligue 1":                  "FL1",
-    "Premier League":           "PL",
-    "Championship":             "ELC",
-    "La Liga":                  "PD",
-    "Bundesliga":               "BL1",
-    "Serie A":                  "SA",
-    "Primeira Liga":            "PPL",
-    "Eredivisie":               "DED",
-    "Série A":                  "BSA",   # Brazil
-    # International
-    "Champions League":         "CL",
-    "European Championship":    "EC",
-    "FIFA World Cup":           "WC",
-}
-
 # football-data.org free tier allows 10 requests/minute.
 _REQUEST_DELAY_SECONDS = 6
+
+# A match is only looked up once it should be over (90 min + half time + margin).
+_RESOLVE_AFTER = timedelta(hours=2)
 
 
 async def resolve_pending_predictions() -> int:
     """
-    Find predictions whose match has already happened but have no result yet,
-    look up the actual outcome, fill in result/correct, and push a notification
-    to the owning user. Returns the number of predictions resolved.
+    Find predictions whose match should be over but have no result yet,
+    look up the actual outcome once per match, fill in result/correct on every
+    matching row, and push a notification to each owning user.
+    Returns the number of prediction rows resolved.
     """
     client = get_admin_client()
     if client is None:
         logger.warning("Supabase admin client not configured — skipping resolution")
         return 0
 
-    now_iso = datetime.now(timezone.utc).isoformat()
+    cutoff_iso = (datetime.now(timezone.utc) - _RESOLVE_AFTER).isoformat()
     pending = (
         client.table("prediction_history")
         .select("*")
         .is_("result", "null")
-        .lt("matchDate", now_iso)
+        .not_.is_("fixture_id", "null")
+        .lt("kickoff_at", cutoff_iso)
         .execute()
     )
 
+    # Group rows by match so each fixture costs a single API call
+    rows_by_fixture: dict[int, list[dict]] = defaultdict(list)
+    for row in pending.data or []:
+        rows_by_fixture[int(row["fixture_id"])].append(row)
+
     resolved = 0
+    not_finished = 0
+    failures = 0
 
-    for row in pending.data:
-        code = LEAGUE_NAME_TO_FD_CODE.get(row["league"])
-        if not code:
-            continue
-
+    for fixture_id, rows in rows_by_fixture.items():
         try:
-            outcome = await get_match_result(
-                code, row["homeTeam"], row["awayTeam"], row["matchDate"],
-            )
-        except APIFootballError as exc:
-            logger.warning("Result lookup failed for prediction %s: %s", row["id"], exc)
-            continue
-
-        if outcome is None:
+            outcome = await get_match_outcome(fixture_id)
+        except (APIFootballError, httpx.HTTPError) as exc:
+            logger.warning("Result lookup failed for fixture %s: %s", fixture_id, exc)
+            failures += 1
             await asyncio.sleep(_REQUEST_DELAY_SECONDS)
             continue
 
-        correct = outcome == row["prediction"]
-        client.table("prediction_history").update(
-            {"result": outcome, "correct": correct}
-        ).eq("id", row["id"]).execute()
-        resolved += 1
+        if outcome is None:
+            not_finished += 1
+            await asyncio.sleep(_REQUEST_DELAY_SECONDS)
+            continue
 
-        _notify_user(client, row, outcome, correct)
+        for row in rows:
+            correct = outcome == row["prediction"]
+            try:
+                client.table("prediction_history").update(
+                    {"result": outcome, "correct": correct}
+                ).eq("id", row["id"]).execute()
+            except Exception as exc:  # noqa: BLE001 — one bad row must not stop the run
+                logger.warning("Could not save result for prediction %s: %s", row["id"], exc)
+                failures += 1
+                continue
+            resolved += 1
+
+            try:
+                _notify_user(client, row, outcome, correct)
+            except Exception as exc:  # noqa: BLE001 — notifications are best effort
+                logger.warning("Notification failed for prediction %s: %s", row["id"], exc)
 
         await asyncio.sleep(_REQUEST_DELAY_SECONDS)
 
+    missing_ids = _count_pending_without_fixture(client)
+    logger.info(
+        "Prediction resolution: %d resolved, %d matches not finished yet, "
+        "%d failures, %s pending rows without fixture_id",
+        resolved, not_finished, failures,
+        missing_ids if missing_ids is not None else "unknown",
+    )
     return resolved
+
+
+def _count_pending_without_fixture(client) -> int | None:
+    """Count legacy rows that can never be resolved automatically."""
+    try:
+        res = (
+            client.table("prediction_history")
+            .select("id", count="exact")
+            .is_("result", "null")
+            .is_("fixture_id", "null")
+            .execute()
+        )
+    except Exception as exc:  # noqa: BLE001 — diagnostics only
+        logger.warning("Could not count pending rows without fixture_id: %s", exc)
+        return None
+    return res.count if res.count is not None else len(res.data or [])
 
 
 def _notify_user(client, row: dict, outcome: str, correct: bool) -> None:

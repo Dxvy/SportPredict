@@ -11,7 +11,7 @@ import NumberGrid   from "@/components/lottery/NumberGrid";
 import SelectedBalls from "@/components/lottery/SelectedBalls";
 import SavedGridsList from "@/components/lottery/SavedGridsList";
 import { cn } from "@/lib/utils";
-import { authHeaders, fetchLotteryInsight } from "@/lib/api";
+import { authHeaders, fetchLotteryInsight, InsightError } from "@/lib/api";
 import RequireSession from "@/components/RequireSession";
 import {
   LOTTERY_CONFIGS,
@@ -81,7 +81,7 @@ function LotteryContent() {
   // AI insight
   const [insight,        setInsight]        = useState<string | null>(null);
   const [isLoadingInsight, setIsLoadingInsight] = useState(false);
-  const [insightError,   setInsightError]   = useState(false);
+  const [insightError,   setInsightError]   = useState<string | null>(null);
 
   // Keep track of reveal timers so we can cancel them on new generate
   const revealTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -120,7 +120,7 @@ function LotteryContent() {
     setRevealedCount(0);
     setSuggestion(null);
     setInsight(null);
-    setInsightError(false);
+    setInsightError(null);
 
     try {
       const data = await fetchSuggestion(lottery, strategy);
@@ -181,14 +181,14 @@ function LotteryContent() {
       return;
     }
     setIsLoadingInsight(true);
-    setInsightError(false);
+    setInsightError(null);
     try {
       const { insight: text } = await fetchLotteryInsight(
         lottery, suggestion.numbers, suggestion.bonus, strategy,
       );
       setInsight(text);
-    } catch {
-      setInsightError(true);
+    } catch (err) {
+      setInsightError(err instanceof InsightError ? err.reason : "network");
     } finally {
       setIsLoadingInsight(false);
     }
@@ -369,7 +369,7 @@ function LotteryContent() {
                 )}
                 {insightError && (
                   <span className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
-                    <AlertCircle className="h-3.5 w-3.5" /> Insight unavailable.
+                    <AlertCircle className="h-3.5 w-3.5" /> Insight unavailable ({insightError}).
                   </span>
                 )}
               </div>

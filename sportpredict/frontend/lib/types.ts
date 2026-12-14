@@ -1,5 +1,10 @@
 export interface Match {
+  /** React key; falls back to the array index when the backend has no id. */
   id: string;
+  /** football-data.org match id, used to resolve saved predictions. */
+  fixtureId: number | null;
+  /** Raw ISO kickoff time (matchDate is a display-only string without a year). */
+  kickoffAt: string | null;
   homeTeam: string;
   awayTeam: string;
   homeProb: number;
