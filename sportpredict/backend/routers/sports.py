@@ -457,7 +457,8 @@ async def match_insight(payload: MatchInsightRequest) -> InsightResponse:
     try:
         text = await generate_match_insight(**payload.model_dump())
     except AIInsightError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        # Only the stable code goes to the client; details are in the server logs
+        raise HTTPException(status_code=502, detail=exc.code) from exc
 
     return InsightResponse(insight=text)
 
