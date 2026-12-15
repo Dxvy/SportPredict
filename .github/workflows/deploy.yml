@@ -37,37 +37,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The Vercel CLI requires Node >= 22. No npm cache: nothing is installed
+      # here besides the CLI, the build runs on Vercel.
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: sportpredict/frontend/package-lock.json
+          node-version: '22'
 
       - name: Install Vercel CLI
         run: npm install --global vercel@latest
 
+      # Build on Vercel instead of `vercel build` + `deploy --prebuilt`: a
+      # prebuilt output holds thousands of files (traced server functions),
+      # which exhausted the Hobby plan's 5000 file uploads per day
+      # (api-upload-free) after a few deploys. A remote build only uploads the
+      # repository sources, and unchanged files are deduplicated by hash.
+      #
       # Run from the repo root, not sportpredict/frontend: the Vercel project's
-      # Root Directory setting (sportpredict/frontend) is now configured
-      # server-side, so the CLI already appends it to the cwd. Running these
-      # from inside sportpredict/frontend would double the path and fail with
+      # Root Directory setting (sportpredict/frontend) is configured
+      # server-side, so the CLI already appends it to the cwd. Running from
+      # inside sportpredict/frontend would double the path and fail with
       # "path .../sportpredict/frontend/sportpredict/frontend does not exist".
-      - name: Pull Vercel environment
-        run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
-        env:
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-
-      - name: Build
-        run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
-        env:
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          NEXT_PUBLIC_API_BASE_URL: ${{ secrets.NEXT_PUBLIC_API_BASE_URL }}
-
-      - name: Deploy
-        run: vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }}
+      #
+      # NEXT_PUBLIC_* values are inlined at build time, so they are passed to
+      # the remote build with --build-env, from the same secrets as before.
+      - name: Deploy (remote build)
+        run: >-
+          vercel deploy --prod --yes
+          --token=${{ secrets.VERCEL_TOKEN }}
+          --build-env NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          --build-env NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          --build-env NEXT_PUBLIC_API_BASE_URL=${{ secrets.NEXT_PUBLIC_API_BASE_URL }}
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
